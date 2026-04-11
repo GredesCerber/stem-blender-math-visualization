@@ -1,13 +1,14 @@
 """
 build_metodichka_docx.py
 ========================
-Генерирует docs/metodichka/Методичка.docx — короткую ознакомительную
-методичку из трёх актов (формула → поверхность → лабиринт → A*).
-
-План и структура: docs/metodichka/PLAN.md
+Генерирует docs/metodichka/Методичка.docx по VISION_V2:
+- self-contained акты;
+- запуск через Blender Scripting (без CLI в методичке);
+- BFS в акте 3;
+- код актов читается из examples/standalone/*.
 
 Запуск:
-    python3 scripts/build_metodichka_docx.py
+    python scripts/build_metodichka_docx.py
 """
 
 from __future__ import annotations
@@ -16,63 +17,50 @@ import os
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.table import WD_ALIGN_VERTICAL
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
-# ────────────────────────────────────────────────────────────
-# Пути
-# ────────────────────────────────────────────────────────────
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 OUTPUT_PATH = os.path.join(PROJECT_ROOT, "docs", "metodichka", "Методичка.docx")
 TITLE_IMAGE_PATH = os.path.join(PROJECT_ROOT, "assets", "metodichka", "title_image.png")
-RENDERS_DIR = os.path.join(PROJECT_ROOT, "assets", "renders")
+STANDALONE_DIR = os.path.join(PROJECT_ROOT, "examples", "standalone")
+ACT1_CODE_PATH = os.path.join(STANDALONE_DIR, "act1_surface.py")
+ACT2_CODE_PATH = os.path.join(STANDALONE_DIR, "act2_labyrinth.py")
+ACT3_CODE_PATH = os.path.join(STANDALONE_DIR, "act3_pathfinding.py")
 
 
-# ────────────────────────────────────────────────────────────
-# Цвета (RGB)
-# ────────────────────────────────────────────────────────────
+COLOR_DARK = RGBColor(0x1A, 0x1A, 0x2E)
+COLOR_ACCENT = RGBColor(0x16, 0x21, 0x3E)
+COLOR_BLUE = RGBColor(0x0F, 0x3C, 0x78)
+COLOR_CODE_FG = RGBColor(0x1E, 0x3A, 0x5F)
 
-COLOR_DARK      = RGBColor(0x1A, 0x1A, 0x2E)   # почти чёрный — заголовки
-COLOR_ACCENT    = RGBColor(0x16, 0x21, 0x3E)   # тёмно-синий — H2
-COLOR_BLUE      = RGBColor(0x0F, 0x3C, 0x78)   # синий — H3
-COLOR_CODE_FG   = RGBColor(0x1E, 0x3A, 0x5F)   # тёмно-синий — текст кода
-
-
-# ────────────────────────────────────────────────────────────
-# Вспомогательные функции
-# ────────────────────────────────────────────────────────────
 
 def set_cell_bg(cell, hex_color: str) -> None:
     tc = cell._tc
-    tcPr = tc.get_or_add_tcPr()
+    tc_pr = tc.get_or_add_tcPr()
     shd = OxmlElement("w:shd")
     shd.set(qn("w:val"), "clear")
     shd.set(qn("w:color"), "auto")
     shd.set(qn("w:fill"), hex_color)
-    tcPr.append(shd)
+    tc_pr.append(shd)
 
 
 def add_horizontal_rule(doc: Document) -> None:
     para = doc.add_paragraph()
     para.paragraph_format.space_before = Pt(4)
     para.paragraph_format.space_after = Pt(4)
-    pPr = para._p.get_or_add_pPr()
-    pBdr = OxmlElement("w:pBdr")
+    p_pr = para._p.get_or_add_pPr()
+    p_bdr = OxmlElement("w:pBdr")
     bottom = OxmlElement("w:bottom")
     bottom.set(qn("w:val"), "single")
     bottom.set(qn("w:sz"), "6")
     bottom.set(qn("w:space"), "1")
     bottom.set(qn("w:color"), "C0C8D8")
-    pBdr.append(bottom)
-    pPr.append(pBdr)
+    p_bdr.append(bottom)
+    p_pr.append(p_bdr)
 
-
-# ────────────────────────────────────────────────────────────
-# Стили параграфов
-# ────────────────────────────────────────────────────────────
 
 def h1(doc: Document, text: str) -> None:
     para = doc.add_paragraph()
@@ -109,7 +97,6 @@ def h3(doc: Document, text: str) -> None:
 
 
 def body(doc: Document, text: str, bold_parts: list[str] | None = None) -> None:
-    """Обычный параграф. bold_parts — список подстрок для выделения жирным."""
     para = doc.add_paragraph()
     para.paragraph_format.space_before = Pt(3)
     para.paragraph_format.space_after = Pt(6)
@@ -118,26 +105,30 @@ def body(doc: Document, text: str, bold_parts: list[str] | None = None) -> None:
     if not bold_parts:
         run = para.add_run(text)
         run.font.size = Pt(11)
-    else:
-        remaining = text
-        for bp in bold_parts:
-            idx = remaining.find(bp)
-            if idx == -1:
-                continue
-            if idx > 0:
-                r = para.add_run(remaining[:idx])
-                r.font.size = Pt(11)
-            r2 = para.add_run(bp)
-            r2.bold = True
-            r2.font.size = Pt(11)
-            remaining = remaining[idx + len(bp):]
-        if remaining:
+        return
+
+    remaining = text
+    while remaining:
+        matches = []
+        for part in bold_parts:
+            idx = remaining.find(part)
+            if idx >= 0:
+                matches.append((idx, part))
+        if not matches:
             r = para.add_run(remaining)
             r.font.size = Pt(11)
+            break
+        idx, token = min(matches, key=lambda x: x[0])
+        if idx > 0:
+            r = para.add_run(remaining[:idx])
+            r.font.size = Pt(11)
+        r2 = para.add_run(token)
+        r2.bold = True
+        r2.font.size = Pt(11)
+        remaining = remaining[idx + len(token):]
 
 
 def body_plain(doc: Document, text: str) -> None:
-    """Параграф без отступа первой строки."""
     para = doc.add_paragraph()
     para.paragraph_format.space_before = Pt(3)
     para.paragraph_format.space_after = Pt(6)
@@ -164,7 +155,6 @@ def numbered(doc: Document, text: str) -> None:
 
 
 def code_block(doc: Document, lines: list[str], caption: str = "") -> None:
-    """Блок кода с моноширинным шрифтом и серым фоном."""
     if caption:
         cp = doc.add_paragraph()
         cp.paragraph_format.space_before = Pt(10)
@@ -180,38 +170,16 @@ def code_block(doc: Document, lines: list[str], caption: str = "") -> None:
         para.paragraph_format.space_after = Pt(0)
         para.paragraph_format.left_indent = Cm(0.5)
         para.paragraph_format.right_indent = Cm(0.5)
-        pPr = para._p.get_or_add_pPr()
+        p_pr = para._p.get_or_add_pPr()
         shd = OxmlElement("w:shd")
         shd.set(qn("w:val"), "clear")
         shd.set(qn("w:color"), "auto")
         shd.set(qn("w:fill"), "EEF2F8")
-        pPr.append(shd)
+        p_pr.append(shd)
         run = para.add_run(line if line else " ")
         run.font.name = "Courier New"
         run.font.size = Pt(9)
         run.font.color.rgb = COLOR_CODE_FG
-
-    doc.add_paragraph().paragraph_format.space_after = Pt(4)
-
-
-def shell_block(doc: Document, lines: list[str]) -> None:
-    """Блок команд shell с зеленоватым фоном — отличается от Python-кода."""
-    for line in lines:
-        para = doc.add_paragraph()
-        para.paragraph_format.space_before = Pt(0)
-        para.paragraph_format.space_after = Pt(0)
-        para.paragraph_format.left_indent = Cm(0.5)
-        para.paragraph_format.right_indent = Cm(0.5)
-        pPr = para._p.get_or_add_pPr()
-        shd = OxmlElement("w:shd")
-        shd.set(qn("w:val"), "clear")
-        shd.set(qn("w:color"), "auto")
-        shd.set(qn("w:fill"), "F0F7EC")
-        pPr.append(shd)
-        run = para.add_run(line if line else " ")
-        run.font.name = "Courier New"
-        run.font.size = Pt(9)
-        run.font.color.rgb = RGBColor(0x1F, 0x4A, 0x1F)
 
     doc.add_paragraph().paragraph_format.space_after = Pt(4)
 
@@ -222,12 +190,12 @@ def note_box(doc: Document, text: str, prefix: str = "📌 Примечание"
     para.paragraph_format.space_after = Pt(8)
     para.paragraph_format.left_indent = Cm(0.5)
     para.paragraph_format.right_indent = Cm(0.5)
-    pPr = para._p.get_or_add_pPr()
+    p_pr = para._p.get_or_add_pPr()
     shd = OxmlElement("w:shd")
     shd.set(qn("w:val"), "clear")
     shd.set(qn("w:color"), "auto")
     shd.set(qn("w:fill"), "FFF8DC")
-    pPr.append(shd)
+    p_pr.append(shd)
     r1 = para.add_run(f"{prefix}:  ")
     r1.bold = True
     r1.font.size = Pt(10)
@@ -238,22 +206,18 @@ def note_box(doc: Document, text: str, prefix: str = "📌 Примечание"
 
 
 def screenshot_placeholder(doc: Document, rel_path: str, caption: str) -> None:
-    """Вставляет место для скриншота: рамка с подсказкой о том, какую картинку
-    сюда нужно вручную добавить. Картинка не встраивается — пользователь
-    вставит её сам в DOCX-редакторе.
-    """
     para = doc.add_paragraph()
     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     para.paragraph_format.space_before = Pt(12)
     para.paragraph_format.space_after = Pt(2)
-    pPr = para._p.get_or_add_pPr()
+    p_pr = para._p.get_or_add_pPr()
     shd = OxmlElement("w:shd")
     shd.set(qn("w:val"), "clear")
     shd.set(qn("w:color"), "auto")
     shd.set(qn("w:fill"), "E8F4FF")
-    pPr.append(shd)
+    p_pr.append(shd)
 
-    r1 = para.add_run("📸  МЕСТО ДЛЯ КАРТИНКИ\n")
+    r1 = para.add_run("📸  МЕСТО ДЛЯ СКРИНШОТА\n")
     r1.bold = True
     r1.font.size = Pt(11)
     r1.font.color.rgb = RGBColor(0x0D, 0x47, 0xA1)
@@ -267,24 +231,18 @@ def screenshot_placeholder(doc: Document, rel_path: str, caption: str) -> None:
     r3.font.size = Pt(9)
     r3.font.color.rgb = RGBColor(0x55, 0x66, 0x88)
 
-    spacer = doc.add_paragraph()
-    spacer.paragraph_format.space_after = Pt(10)
+    doc.add_paragraph().paragraph_format.space_after = Pt(10)
 
-
-# ────────────────────────────────────────────────────────────
-# Настройка страницы
-# ────────────────────────────────────────────────────────────
 
 def setup_page(doc: Document) -> None:
     section = doc.sections[0]
-    section.page_width  = Cm(21.0)
+    section.page_width = Cm(21.0)
     section.page_height = Cm(29.7)
-    section.left_margin   = Cm(2.5)
-    section.right_margin  = Cm(2.0)
-    section.top_margin    = Cm(2.0)
+    section.left_margin = Cm(2.5)
+    section.right_margin = Cm(2.0)
+    section.top_margin = Cm(2.0)
     section.bottom_margin = Cm(2.0)
 
-    # Нумерация страниц в нижнем колонтитуле
     footer = section.footer
     footer_para = footer.paragraphs[0]
     footer_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -292,19 +250,18 @@ def setup_page(doc: Document) -> None:
     run = footer_para.add_run("Страница ")
     run.font.size = Pt(9)
     run.font.color.rgb = RGBColor(0x88, 0x88, 0x99)
-    fldChar1 = OxmlElement("w:fldChar")
-    fldChar1.set(qn("w:fldCharType"), "begin")
-    instrText = OxmlElement("w:instrText")
-    instrText.text = "PAGE"
-    fldChar2 = OxmlElement("w:fldChar")
-    fldChar2.set(qn("w:fldCharType"), "end")
+    fld_char_1 = OxmlElement("w:fldChar")
+    fld_char_1.set(qn("w:fldCharType"), "begin")
+    instr_text = OxmlElement("w:instrText")
+    instr_text.text = "PAGE"
+    fld_char_2 = OxmlElement("w:fldChar")
+    fld_char_2.set(qn("w:fldCharType"), "end")
     run2 = footer_para.add_run()
     run2.font.size = Pt(9)
-    run2._r.append(fldChar1)
-    run2._r.append(instrText)
-    run2._r.append(fldChar2)
+    run2._r.append(fld_char_1)
+    run2._r.append(instr_text)
+    run2._r.append(fld_char_2)
 
-    # Колонтитул сверху
     header = section.header
     header_para = header.paragraphs[0]
     header_para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -314,9 +271,12 @@ def setup_page(doc: Document) -> None:
     r.font.color.rgb = RGBColor(0x88, 0x88, 0x99)
 
 
-# ────────────────────────────────────────────────────────────
-# Титульная страница
-# ────────────────────────────────────────────────────────────
+def read_code_lines(path: str) -> list[str]:
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"Не найден файл кода для методички: {path}")
+    with open(path, "r", encoding="utf-8") as f:
+        return [line.rstrip("\n") for line in f.readlines()]
+
 
 def build_title_page(doc: Document) -> None:
     doc.add_paragraph().paragraph_format.space_after = Pt(40)
@@ -341,7 +301,7 @@ def build_title_page(doc: Document) -> None:
 
     sub = doc.add_paragraph()
     sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r = sub.add_run("Ознакомительная методичка по Blender + Python")
+    r = sub.add_run("Полное методическое пособие по Blender + Python")
     r.italic = True
     r.font.size = Pt(14)
     r.font.color.rgb = RGBColor(0x44, 0x55, 0x77)
@@ -353,14 +313,13 @@ def build_title_page(doc: Document) -> None:
         "Предмет: математика + информатика + 3D-технологии",
         "Класс: 10–11 / первый курс",
         "Инструменты: Blender 4.x/5.x, Python 3.10+",
-        "Ориентировочное время: 2–3 учебных часа",
+        "Формат: 6–8 учебных часов, теория + 3 практических акта + самостоятельная работа",
     ]:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        r = p.add_run(line)
-        r.font.size = Pt(12)
+        rr = p.add_run(line)
+        rr.font.size = Pt(12)
 
-    # Титульная иллюстрация — скриншот Blender со сценой FunctionVisualizer
     if os.path.exists(TITLE_IMAGE_PATH):
         img_para = doc.add_paragraph()
         img_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -371,7 +330,7 @@ def build_title_page(doc: Document) -> None:
 
         cap = doc.add_paragraph()
         cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        cr = cap.add_run("Blender со сценой FunctionVisualizer — волновая поверхность в 3D Viewport")
+        cr = cap.add_run("Иллюстрация: математика и 3D-визуализация в Blender")
         cr.italic = True
         cr.font.size = Pt(9)
         cr.font.color.rgb = RGBColor(0x55, 0x66, 0x88)
@@ -379,392 +338,591 @@ def build_title_page(doc: Document) -> None:
     doc.add_page_break()
 
 
-# ────────────────────────────────────────────────────────────
-# Введение
-# ────────────────────────────────────────────────────────────
-
-def build_intro(doc: Document) -> None:
-    h1(doc, "Введение")
-
-    body(doc,
-        "Математика в учебнике — это символы на бумаге. Увидеть, как на самом "
-        "деле выглядит формула z = sin(x) · cos(y), без 3D-инструмента почти "
-        "невозможно. А потом ещё объяснить, как компьютер находит путь в "
-        "лабиринте.",
-        bold_parts=["z = sin(x) · cos(y)"])
-    body(doc,
-        "Эта методичка — короткая экскурсия по трём маленьким идеям:")
-
-    numbered(doc,
-        "Формула становится формой. Любая функция двух переменных — это "
-        "поверхность в пространстве. Мы зададим её одной строчкой Python и "
-        "увидим 3D-модель.")
-    numbered(doc,
-        "Лабиринт как мир из кубиков. Любую сетку из нулей и единиц можно "
-        "превратить в Blender-сцену. Каждая «единица» — один куб.")
-    numbered(doc,
-        "Компьютер ищет выход. Алгоритм A* (произносится «эй-стар») находит "
-        "кратчайший путь в лабиринте за доли секунды. Мы увидим, как он это "
-        "делает — и увидим сам маршрут в 3D.")
-
-    h2(doc, "Как читать")
-    body(doc,
-        "Три акта, три картинки, три команды для запуска. В каждом акте "
-        "есть короткое объяснение «простыми словами», минимальный сниппет "
-        "кода и одна CLI-команда, которую можно скопировать и запустить. "
-        "Полные листинги скриптов в методичку не включены — они лежат в "
-        "папке scripts/ репозитория. Так методичка остаётся короткой, а "
-        "код — всегда актуальным.",
-        bold_parts=["scripts/"])
-
-    h2(doc, "Что нужно установить")
-    bullet(doc, "Blender 4.5 или новее (blender.org, бесплатно).")
-    bullet(doc, "Python 3.10+ идёт в комплекте с Blender — отдельно ставить не нужно.")
-    bullet(doc, "Git для клонирования репозитория (необязательно — можно скачать ZIP).")
-
-    h2(doc, "Как получить проект и запустить первый пример")
-    shell_block(doc, [
-        "git clone <репозиторий>",
-        "cd stem-blender-math-visualization",
-        "blender --background --python scripts/visualize_function.py -- \\",
-        "    --function wave --output assets/renders/wave_A1_k1.png",
-    ])
-    body(doc,
-        "После запуска в папке assets/renders/ появится картинка волновой "
-        "поверхности. Если она появилась — всё настроено правильно, можно "
-        "переходить к Акту 1.",
-        bold_parts=["assets/renders/"])
-
-    note_box(doc,
-        "Флаг --background запускает Blender без графического интерфейса, а "
-        "аргументы после -- передаются в наш Python-скрипт. Это стандартный "
-        "способ автоматизировать Blender из командной строки.")
-
+def build_toc(doc: Document) -> None:
+    h1(doc, "Оглавление")
+    numbered(doc, "Введение. Актуальность и прикладной контекст")
+    numbered(doc, "Глава 0. Зачем это всё?")
+    numbered(doc, "Глава 1. Математическая база")
+    numbered(doc, "Глава 2. Blender и Python: базовые принципы")
+    numbered(doc, "Глава 3. Практический модуль (3 акта)")
+    bullet(doc, "Акт 1. Формула становится формой")
+    bullet(doc, "Акт 2. Лабиринт как мир из кубиков")
+    bullet(doc, "Акт 3. Компьютер ищет выход (BFS)")
+    numbered(doc, "Глава 4. Методические комментарии для преподавателя")
+    numbered(doc, "Глава 5. Самостоятельная работа студента")
+    numbered(doc, "Глава 6. Контроль и оценивание")
+    numbered(doc, "Глава 7. Куда двигаться дальше")
+    numbered(doc, "Приложение А. Типичные ошибки")
+    numbered(doc, "Приложение Б. Глоссарий")
     doc.add_page_break()
 
 
-# ────────────────────────────────────────────────────────────
-# Акт 1. Формула становится формой
-# ────────────────────────────────────────────────────────────
+def build_introduction(doc: Document) -> None:
+    h1(doc, "Введение. Актуальность и прикладной контекст")
+
+    h2(doc, "Почему лучше визуализировать, а не только говорить о графиках")
+    body(
+        doc,
+        "Когда графики обсуждаются только словами, студент запоминает формулу, "
+        "но не понимает её форму и поведение. 3D-визуализация делает абстракцию "
+        "наблюдаемой: сразу видно вершины, впадины и влияние параметров.",
+    )
+    body(
+        doc,
+        "Поэтому в этом курсе логика «от простого к сложному» начинается с визуального "
+        "наблюдения и эксперимента, а затем переходит к формальному разбору.",
+    )
+
+    h2(doc, "Где это применяется на практике")
+    bullet(doc, "Инженерия: анализ формы поверхностей и распределения нагрузок.")
+    bullet(doc, "Робототехника и навигация: поиск маршрутов между стартом и финишем.")
+    bullet(doc, "GameDev: генерация карт и pathfinding для агентов.")
+    bullet(doc, "Научная визуализация: интерпретация сложных функций и данных.")
+
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\intro_relevance.png",
+        "Схема: формула -> 3D-поверхность -> маршрут start/goal.",
+    )
+    doc.add_page_break()
+
+
+def build_chapter0(doc: Document) -> None:
+    h1(doc, "Глава 0. Зачем это всё?")
+    body(
+        doc,
+        "Школьная математика часто остаётся «плоской»: формулы есть, а живого образа нет. "
+        "В этом пособии формулы сразу превращаются в объекты Blender, чтобы связь "
+        "между математикой и практикой была видна с первого занятия.",
+    )
+    h2(doc, "0.1 Что решает курс")
+    numbered(doc, "Понять, как из функции z = f(x, y) появляется 3D-поверхность.")
+    numbered(doc, "Увидеть, как таблица 0/1 превращается в сцену из кубов.")
+    numbered(doc, "Разобраться, как BFS находит кратчайший путь.")
+    h2(doc, "0.2 Результаты обучения")
+    bullet(doc, "Базовая работа с Blender Scripting.")
+    bullet(doc, "Чтение и модификация коротких Python-скриптов.")
+    bullet(doc, "Навык объяснять логику кода по шагам.")
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\chapter0_intro.png",
+        "Общий вид проекта в Blender: поверхность и учебная сцена.",
+    )
+    note_box(
+        doc,
+        "Ключевой принцип: каждый кодовый блок должен запускаться отдельно в Blender "
+        "без дополнительных зависимостей и без CLI-команд.",
+    )
+    doc.add_page_break()
+
+
+def build_chapter1(doc: Document) -> None:
+    h1(doc, "Глава 1. Математическая база")
+    h2(doc, "1.1 Что такое z = f(x, y)")
+    body(
+        doc,
+        "Если функция зависит от одной переменной (y = f(x)), мы получаем линию на плоскости. "
+        "Если функция зависит от двух переменных (z = f(x, y)), мы получаем поверхность в пространстве.",
+        bold_parts=["z = f(x, y)"],
+    )
+    body(doc, "Интуиция:")
+    bullet(doc, "x и y задают точку на «земле».")
+    bullet(doc, "z задаёт высоту в этой точке.")
+    bullet(doc, "Много точек вместе дают 3D-рельеф.")
+
+    h2(doc, "1.2 Пять функций проекта")
+    table = doc.add_table(rows=1, cols=4)
+    table.style = "Table Grid"
+    header = table.rows[0].cells
+    header[0].text = "Функция"
+    header[1].text = "Формула"
+    header[2].text = "Форма"
+    header[3].text = "Пример применения"
+    for cell in header:
+        set_cell_bg(cell, "DCE6F2")
+        for p in cell.paragraphs:
+            for r in p.runs:
+                r.bold = True
+    rows = [
+        ("paraboloid", "z = A*(x^2+y^2)", "чаша", "оптика, антенны"),
+        ("saddle", "z = A*(x^2-y^2)", "седло", "инженерные оболочки"),
+        ("wave", "z = A*sin(k*x)*cos(k*y)", "волна", "колебания, поля"),
+        ("ripple", "z = A*sin(k*r)", "круги", "волна от точки"),
+        ("gaussian", "z = A*exp(-(x^2+y^2)/sigma^2)", "купол", "статистика"),
+    ]
+    for name, formula, shape, area in rows:
+        cells = table.add_row().cells
+        cells[0].text = name
+        cells[1].text = formula
+        cells[2].text = shape
+        cells[3].text = area
+
+    h2(doc, "1.3 Градиент и уклон")
+    body(doc, "Градиент указывает направление максимального роста функции.")
+    body_plain(doc, "∇f = (∂f/∂x, ∂f/∂y)")
+    body(
+        doc,
+        "Это связка с будущими задачами маршрутизации: путь можно выбирать не только "
+        "по длине, но и по «цене подъёма».",
+    )
+
+    h2(doc, "1.4 Самостоятельное задание")
+    numbered(doc, "Нарисуйте от руки 5 форм из таблицы.")
+    numbered(doc, "Подпишите соответствующие формулы.")
+    numbered(doc, "Сверьте гипотезу после запуска актов.")
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\chapter1_shapes.png",
+        "Сравнение гипотезы студента и результата в Blender.",
+    )
+    doc.add_page_break()
+
+
+def build_chapter2(doc: Document) -> None:
+    h1(doc, "Глава 2. Blender и Python: базовые принципы")
+
+    h2(doc, "2.1 Из чего состоит 3D-объект")
+    bullet(doc, "Vertex — точка в 3D.")
+    bullet(doc, "Edge — связь между вершинами.")
+    bullet(doc, "Face — грань между вершинами.")
+    body(
+        doc,
+        "Поверхность строится из вершин и граней: сначала рассчитываем координаты, "
+        "потом передаём их в mesh.from_pydata(...).",
+    )
+
+    h2(doc, "2.2 Минимальный пример: куб из Python")
+    cube_lines = [
+        "import bpy",
+        "",
+        "vertices = [",
+        "    (-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),",
+        "    (-1, -1,  1), (1, -1,  1), (1, 1,  1), (-1, 1,  1),",
+        "]",
+        "faces = [",
+        "    (0, 1, 2, 3), (4, 5, 6, 7),",
+        "    (0, 1, 5, 4), (2, 3, 7, 6),",
+        "    (0, 3, 7, 4), (1, 2, 6, 5),",
+        "]",
+        "mesh = bpy.data.meshes.new(\"Cube\")",
+        "mesh.from_pydata(vertices, [], faces)",
+        "obj = bpy.data.objects.new(\"CubeObject\", mesh)",
+        "bpy.context.collection.objects.link(obj)",
+    ]
+    code_block(doc, cube_lines, caption="Минимальный учебный пример")
+
+    h2(doc, "2.3 Как запускать код в Blender")
+    numbered(doc, "Открыть Blender.")
+    numbered(doc, "Перейти в workspace Scripting.")
+    numbered(doc, "Нажать New, вставить код, нажать Run Script (Alt+P).")
+    numbered(doc, "Выделить объект и нажать Numpad . для фокусировки камеры.")
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\chapter2_scripting.png",
+        "Вкладка Scripting и кнопка Run Script.",
+    )
+
+    h2(doc, "2.4 Самостоятельное задание")
+    numbered(doc, "Модифицируйте куб в вытянутый прямоугольный блок.")
+    numbered(doc, "Добавьте второй объект рядом.")
+    numbered(doc, "Объясните, какие строки отвечают за форму, а какие — за позицию.")
+    doc.add_page_break()
+
+
+def build_chapter3_intro(doc: Document) -> None:
+    h1(doc, "Глава 3. Практический модуль (3 акта)")
+    body(
+        doc,
+        "Практический модуль состоит из трёх автономных актов. Каждый акт включает "
+        "цель, идею, полный код, разбор по шагам и задания для ученика.",
+    )
+    numbered(doc, "Акт 1: из формулы строим поверхность.")
+    numbered(doc, "Акт 2: из матрицы строим 3D-лабиринт.")
+    numbered(doc, "Акт 3: BFS находит путь и визуализирует маршрут.")
+    note_box(
+        doc,
+        "Рекомендуемая тактика: каждый акт сначала запускать «как есть», затем "
+        "давать небольшую модификацию в парах.",
+        prefix="📌 Для преподавателя",
+    )
+    doc.add_page_break()
+
 
 def build_act1(doc: Document) -> None:
     h1(doc, "Акт 1. Формула становится формой")
 
-    screenshot_placeholder(doc,
-                "assets/renders/wave_A1_k1.png",
-                "Поверхность z = sin(x) · cos(y) в 3D. Цвет — по высоте: "
-                "синий внизу, красный наверху.")
+    h2(doc, "1.1 Что мы увидим")
+    body(
+        doc,
+        "Скрипт строит волновую поверхность по формуле z = sin(x) * cos(y). "
+        "Результат — рельефная сетка из вершин и граней с цветом по высоте.",
+    )
 
-    h2(doc, "1.1 Что мы видим")
-    body(doc,
-        "На картинке — мягкая рябь, как на поверхности воды. Впадины и "
-        "горки чередуются по диагоналям. Это одна формула. Без компьютера "
-        "её так не увидеть — можно только вообразить по графикам сечений.",
-        bold_parts=["мягкая рябь"])
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\act1_surface.png",
+        "Результат акта 1 в 3D Viewport: поверхность целиком.",
+    )
 
-    h2(doc, "1.2 Как это работает")
-    body(doc,
-        "Функция двух переменных z = f(x, y) задаёт поверхность: для "
-        "каждой точки (x, y) на плоскости есть своя высота z.",
-        bold_parts=["z = f(x, y)"])
-    body_plain(doc, "Алгоритм построения:")
-    numbered(doc,
-        "Берём сетку точек на плоскости. Например, 100×100 точек в "
-        "квадрате от −5 до 5 по обеим осям.")
-    numbered(doc,
-        "Для каждой точки считаем z = f(x, y) — получаем тройку (x, y, z).")
-    numbered(doc,
-        "Отдаём все тройки Blender'у. Blender соединяет соседние точки "
-        "четырёхугольниками — получается поверхность.")
-    numbered(doc,
-        "Красим поверхность по высоте: чем выше z, тем краснее; чем ниже — "
-        "тем синее.")
+    h2(doc, "1.2 Математика / идея")
+    numbered(doc, "Берём сетку точек (x, y) в квадрате [-5, 5].")
+    numbered(doc, "Для каждой точки считаем z = f(x, y).")
+    numbered(doc, "Передаём вершины и грани в Blender — получаем mesh.")
+    numbered(doc, "Нормализуем высоту z и используем её как цветовой градиент.")
 
-    h2(doc, "1.3 Ключевой код")
-    code_block(doc, [
-        "import math",
-        "",
-        "def wave(x, y):",
-        "    return math.sin(x) * math.cos(y)",
-        "",
-        "# сетка 100x100 в квадрате [-5, 5]",
-        "vertices = []",
-        "for i in range(100):",
-        "    for j in range(100):",
-        "        x = -5 + i * 0.1",
-        "        y = -5 + j * 0.1",
-        "        z = wave(x, y)",
-        "        vertices.append((x, y, z))",
-    ])
-    body(doc,
-        "Всё остальное — создание mesh'а, настройка камеры, покраска — "
-        "лежит в scripts/visualize_function.py и scripts/function_library.py. "
-        "Посмотри туда, если интересно, как это устроено.",
-        bold_parts=["scripts/visualize_function.py", "scripts/function_library.py"])
+    h2(doc, "1.3 Код")
+    code_block(doc, read_code_lines(ACT1_CODE_PATH), caption="examples/standalone/act1_surface.py")
 
-    h2(doc, "1.4 Запуск")
-    shell_block(doc, [
-        "blender --background --python scripts/visualize_function.py -- \\",
-        "    --function wave --output assets/renders/wave_A1_k1.png",
-    ])
-    body(doc,
-        "Замени wave на paraboloid, saddle, ripple или gaussian — получишь "
-        "другие поверхности. Все готовые рендеры для сравнения лежат в "
-        "assets/renders/.",
-        bold_parts=["wave", "paraboloid", "saddle", "ripple", "gaussian"])
+    h2(doc, "1.4 Разбор по строкам")
+    numbered(doc, "import bpy, import math — доступ к Blender API и тригонометрии.")
+    numbered(doc, "N = 50 — плотность сетки.")
+    numbered(doc, "f(x, y) — математическая формула.")
+    numbered(doc, "xs — равномерный набор координат.")
+    numbered(doc, "verts — список вершин (x, y, z).")
+    numbered(doc, "faces — грани между соседними вершинами.")
+    numbered(doc, "mesh.from_pydata(...) — сборка геометрии.")
+    numbered(doc, "color_attributes.new(...) — создаём цветовой слой по вершинам.")
+    numbered(doc, "ShaderNodeAttribute + Principled BSDF — подключаем цвет в материал.")
+    numbered(doc, "objects.link(obj) — добавление объекта в сцену.")
 
-    h2(doc, "1.5 Задание для ученика")
-    bullet(doc,
-        "Открой scripts/function_library.py и найди там функцию wave. "
-        "Измени коэффициент частоты и перегенерируй картинку. Как изменился "
-        "рельеф?")
-    bullet(doc,
-        "Придумай свою функцию — например, z = x² − y². Что получится?")
+    note_box(
+        doc,
+        "В этой главе важно проговорить переход от «графика функции» к «поверхности»: "
+        "вторая переменная — это дополнительная координата, а не отдельная сложность.",
+        prefix="📌 Для преподавателя",
+    )
+
+    h2(doc, "1.5 Как запустить")
+    numbered(doc, "Откройте Blender.")
+    numbered(doc, "Перейдите в workspace Scripting.")
+    numbered(doc, "Нажмите New и вставьте код акта.")
+    numbered(doc, "Нажмите Run Script (Alt+P).")
+    numbered(doc, "Выделите объект и нажмите Numpad . чтобы центрировать вид.")
+
+    h2(doc, "1.6 Задания для ученика")
+    numbered(doc, "Замените формулу на x*x + y*y.")
+    numbered(doc, "Замените формулу на x*x - y*y.")
+    numbered(doc, "Увеличьте N до 100 и сравните скорость/качество.")
+    numbered(doc, "Придумайте собственную формулу и объясните форму поверхности.")
 
     doc.add_page_break()
 
-
-# ────────────────────────────────────────────────────────────
-# Акт 2. Лабиринт как мир из кубиков
-# ────────────────────────────────────────────────────────────
 
 def build_act2(doc: Document) -> None:
     h1(doc, "Акт 2. Лабиринт как мир из кубиков")
 
-    screenshot_placeholder(doc,
-                "assets/renders/labyrinth_cubes.png",
-                "Лабиринт 15×15, сгенерированный случайно. "
-                "Каждая стена — один куб в Blender-сцене.")
+    h2(doc, "2.1 Что мы увидим")
+    body(
+        doc,
+        "Мы возьмём таблицу из нулей и единиц и превратим её в 3D-лабиринт. "
+        "1 станет стеной (куб), 0 — проходом.",
+    )
 
-    h2(doc, "2.1 Что мы видим")
-    body(doc,
-        "Настоящий 3D-лабиринт. Но внутри программы он выглядит просто — "
-        "таблица нулей и единиц. Ноль = пол (можно ходить), единица = "
-        "стена (нельзя). Blender берёт эту таблицу и для каждой единицы "
-        "ставит куб.",
-        bold_parts=["таблица нулей и единиц"])
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\act2_labyrinth.png",
+        "Результат акта 2: лабиринт из кубиков (вид сверху и под углом).",
+    )
 
-    h2(doc, "2.2 Как это работает")
-    numbered(doc,
-        "Сетка данных. Берём матрицу размера N×N из нулей и единиц.")
-    numbered(doc,
-        "Генерация лабиринта. Используем алгоритм рекурсивного бэктрекинга: "
-        "ставим «копателя» в клетку, прорубаем коридоры в случайных "
-        "направлениях, откатываемся, когда упёрлись в тупик. В итоге "
-        "получается связный лабиринт без изолированных комнат.")
-    numbered(doc,
-        "Отрисовка. Для каждой клетки-единицы вызываем "
-        "bpy.ops.mesh.primitive_cube_add(location=(x, y, 0.5)). Всё. Пол — "
-        "один большой плоский прямоугольник под всем лабиринтом.")
+    h2(doc, "2.2 Математика / идея")
+    bullet(doc, "Вход: матрица значений.")
+    bullet(doc, "Правило: 1 -> куб, 0 -> пусто.")
+    bullet(doc, "Выход: готовая сцена Blender.")
 
-    h2(doc, "2.3 Ключевой код")
-    code_block(doc, [
-        "import bpy",
-        "",
-        "maze = [  # 1 = стена, 0 = пол",
-        "    [1,1,1,1,1],",
-        "    [1,0,0,0,1],",
-        "    [1,0,1,0,1],",
-        "    [1,0,0,0,1],",
-        "    [1,1,1,1,1],",
-        "]",
-        "for y, row in enumerate(maze):",
-        "    for x, cell in enumerate(row):",
-        "        if cell == 1:",
-        "            bpy.ops.mesh.primitive_cube_add(location=(x, y, 0.5))",
-    ])
-    body(doc,
-        "В реальном скрипте (scripts/pathfinding/visualize_labyrinth_in_blender.py) "
-        "стены сделаны одним большим mesh'ом, а не десятками отдельных "
-        "кубов — это быстрее при рендере. Но идея та же самая: «единица → куб».",
-        bold_parts=["scripts/pathfinding/visualize_labyrinth_in_blender.py"])
+    h2(doc, "2.3 Код")
+    code_block(doc, read_code_lines(ACT2_CODE_PATH), caption="examples/standalone/act2_labyrinth.py")
 
-    h2(doc, "2.4 Запуск")
-    shell_block(doc, [
-        "blender --background \\",
-        "  --python scripts/pathfinding/visualize_labyrinth_in_blender.py -- \\",
-        "    --rows 15 --cols 15 --seed 7 --no-path \\",
-        "    --output assets/renders/labyrinth_cubes.png",
-    ])
-    body(doc,
-        "Меняй --seed — получишь каждый раз новый лабиринт. Меняй --rows и "
-        "--cols (нечётные числа) — изменишь размер.",
-        bold_parts=["--seed", "--rows", "--cols"])
+    h2(doc, "2.4 Разбор по строкам")
+    numbered(doc, "maze — исходные данные лабиринта.")
+    numbered(doc, "rows, cols — размеры сетки.")
+    numbered(doc, "primitive_plane_add(...) — пол под всей сценой.")
+    numbered(doc, "Два цикла обходят каждую ячейку.")
+    numbered(doc, "При cell == 1 ставится куб-стена.")
 
-    h2(doc, "2.5 Задание для ученика")
-    body(doc,
-        "Запусти скрипт с размером 25×25 и --seed 1, потом 25×25 и --seed 2. "
-        "Сравни лабиринты. Почему они разные, если код один и тот же? Что "
-        "такое seed и зачем он нужен?",
-        bold_parts=["seed"])
+    note_box(
+        doc,
+        "Это хороший мост к теме структур данных: одна и та же матрица может быть "
+        "картой, уровнем игры или планом помещения.",
+        prefix="📌 Для преподавателя",
+    )
+
+    h2(doc, "2.5 Как запустить")
+    numbered(doc, "Откройте Blender и перейдите в Scripting.")
+    numbered(doc, "Вставьте код акта 2 в новый скрипт.")
+    numbered(doc, "Нажмите Run Script (Alt+P).")
+    numbered(doc, "Вращайте сцену и анализируйте проходы/стены.")
+
+    h2(doc, "2.6 Задания для ученика")
+    numbered(doc, "Измените матрицу и сделайте свой лабиринт.")
+    numbered(doc, "Поставьте size=0.9 у кубов и посмотрите на зазоры.")
+    numbered(doc, "Увеличьте размер лабиринта до 15x15 или 21x21.")
+    numbered(doc, "Добавьте второй тип стены с другой высотой.")
 
     doc.add_page_break()
 
-
-# ────────────────────────────────────────────────────────────
-# Акт 3. Компьютер ищет выход
-# ────────────────────────────────────────────────────────────
 
 def build_act3(doc: Document) -> None:
-    h1(doc, "Акт 3. Компьютер ищет выход")
+    h1(doc, "Акт 3. Компьютер ищет выход (BFS)")
 
-    screenshot_placeholder(doc,
-                "assets/renders/labyrinth_solved.png",
-                "Тот же лабиринт. Алгоритм A* за долю секунды нашёл "
-                "кратчайший путь от зелёной точки к жёлтой. "
-                "Маршрут — розовая линия.")
+    h2(doc, "3.1 Что мы увидим")
+    body(
+        doc,
+        "На том же лабиринте компьютер построит маршрут от старта к финишу. "
+        "Путь будет показан цепочкой сфер поверх коридоров.",
+    )
 
-    h2(doc, "3.1 Что мы видим")
-    body(doc,
-        "Компьютер не «смотрит» на лабиринт глазами. Ему нужно правило, по "
-        "которому решать: в какую клетку идти дальше? Правил много. Самое "
-        "популярное для поиска пути — алгоритм A* (А-звёздочка).",
-        bold_parts=["правило", "A*"])
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\act3_bfs_path.png",
+        "Результат акта 3: лабиринт и найденный маршрут.",
+    )
 
-    h2(doc, "3.2 Как работает A* (простыми словами)")
-    body(doc,
-        "Представь, что ты стоишь на старте и держишь в голове список "
-        "«клеток на рассмотрение».")
-    numbered(doc, "Смотришь на соседей текущей клетки.")
-    numbered(doc,
-        "Для каждого соседа считаешь две цифры: "
-        "g — сколько шагов уже прошёл от старта до этой клетки; "
-        "h — сколько шагов по прямой осталось до финиша (эвристика — "
-        "приблизительная оценка остатка пути).")
-    numbered(doc,
-        "Складываешь: f = g + h. Это оценка, «насколько перспективна» клетка.")
-    numbered(doc, "Идёшь в клетку с наименьшим f.")
-    numbered(doc, "Повторяешь, пока не придёшь в финиш.")
-    numbered(doc,
-        "По дороге запоминаешь: «в клетку X я пришёл из клетки Y». В конце "
-        "разматываешь эту цепочку назад — получаешь сам маршрут.")
+    h2(doc, "3.2 Математика / идея")
+    numbered(doc, "Из старта расходится «волна» по соседним клеткам.")
+    numbered(doc, "Первая волна, достигшая финиша, даёт кратчайший путь.")
+    numbered(doc, "Словарь came_from хранит, из какой клетки мы пришли.")
 
-    note_box(doc,
-        "Эвристика h не даёт алгоритму «блуждать» в противоположную от "
-        "финиша сторону. Без h (это уже алгоритм Dijkstra) компьютер "
-        "проверяет гораздо больше клеток, но всё равно находит ответ.")
+    h2(doc, "3.3 Код")
+    code_block(doc, read_code_lines(ACT3_CODE_PATH), caption="examples/standalone/act3_pathfinding.py")
 
-    h2(doc, "3.3 Ключевой код")
-    code_block(doc, [
-        "import heapq",
-        "",
-        "open_set = [(0, start)]            # (оценка f, клетка)",
-        "g_score = {start: 0}",
-        "came_from = {start: None}",
-        "",
-        "while open_set:",
-        "    _, current = heapq.heappop(open_set)",
-        "    if current == goal:",
-        "        break",
-        "    for neighbor in neighbors(current):",
-        "        tentative_g = g_score[current] + 1",
-        "        if tentative_g < g_score.get(neighbor, float('inf')):",
-        "            g_score[neighbor] = tentative_g",
-        "            f = tentative_g + heuristic(neighbor, goal)",
-        "            heapq.heappush(open_set, (f, neighbor))",
-        "            came_from[neighbor] = current",
-    ])
-    body(doc,
-        "Это сердце A*. Весь боевой код (с препятствиями, разными "
-        "алгоритмами и весами рёбер) — в scripts/pathfinding/search.py и "
-        "scripts/pathfinding/cost_functions.py.",
-        bold_parts=["scripts/pathfinding/search.py",
-                    "scripts/pathfinding/cost_functions.py"])
+    h2(doc, "3.4 Разбор по строкам")
+    numbered(doc, "deque используется как очередь для BFS.")
+    numbered(doc, "came_from хранит дерево обхода.")
+    numbered(doc, "Проверяются 4 соседа: вверх/вниз/влево/вправо.")
+    numbered(doc, "Движение разрешено только по проходам (0).")
+    numbered(doc, "Путь восстанавливается от goal к start.")
+    numbered(doc, "В Blender рисуются стены и точки маршрута.")
 
-    h2(doc, "3.4 Запуск")
-    shell_block(doc, [
-        "blender --background \\",
-        "  --python scripts/pathfinding/visualize_labyrinth_in_blender.py -- \\",
-        "    --rows 15 --cols 15 --seed 7 --algorithm astar \\",
-        "    --output assets/renders/labyrinth_solved.png",
-    ])
-    body(doc,
-        "Поменяй --algorithm astar на --algorithm dijkstra. Маршрут "
-        "получится таким же (или почти таким же по длине), но в логе "
-        "«посещено=...» Dijkstra проверит больше клеток, потому что у "
-        "него нет эвристики.",
-        bold_parts=["--algorithm astar", "--algorithm dijkstra"])
+    note_box(
+        doc,
+        "На невзвешенной сетке BFS уже даёт кратчайший путь. "
+        "A* можно дать как следующий шаг для ускорения на больших картах.",
+        prefix="📌 Для преподавателя",
+    )
 
-    h2(doc, "3.5 Задание для ученика")
-    bullet(doc,
-        "Запусти A* и Dijkstra на одном и том же лабиринте (один --seed). "
-        "Сравни значения «посещено узлов» в логе. Во сколько раз A* "
-        "эффективнее?")
-    bullet(doc,
-        "Придумай свою эвристику. Что будет, если h = 0 всегда? А если h "
-        "в 10 раз больше реального расстояния до финиша?")
+    h2(doc, "3.5 Как запустить")
+    numbered(doc, "Откройте Blender и перейдите в Scripting.")
+    numbered(doc, "Вставьте код акта 3 в новый скрипт.")
+    numbered(doc, "Нажмите Run Script (Alt+P).")
+    numbered(doc, "Проверьте, что сферы образуют непрерывный путь по проходам.")
+
+    h2(doc, "3.6 Задания для ученика")
+    numbered(doc, "Поменяйте start и goal.")
+    numbered(doc, "Измерьте len(path) для разных пар точек.")
+    numbered(doc, "Выведите len(came_from) и оцените ширину поиска.")
+    numbered(doc, "Продвинутый шаг: замените BFS на A* с манхэттенской эвристикой.")
 
     doc.add_page_break()
 
 
-# ────────────────────────────────────────────────────────────
-# Заключение
-# ────────────────────────────────────────────────────────────
+def build_chapter4(doc: Document) -> None:
+    h1(doc, "Глава 4. Методические комментарии для преподавателя")
+    h2(doc, "4.1 Рекомендуемый темп")
+    numbered(doc, "Час 1: мотивация и математическая база.")
+    numbered(doc, "Час 2: Blender Scripting и базовый mesh.")
+    numbered(doc, "Час 3: Акт 1 + разбор.")
+    numbered(doc, "Час 4: Акт 2 + практика.")
+    numbered(doc, "Час 5: Акт 3 + обсуждение BFS.")
+    numbered(doc, "Часы 6–8: самостоятельная работа и защита.")
 
-def build_conclusion(doc: Document) -> None:
-    h1(doc, "Заключение")
+    h2(doc, "4.2 Что важно проговаривать")
+    bullet(doc, "Связь между формулой и геометрией.")
+    bullet(doc, "Переход «данные -> сцена».")
+    bullet(doc, "Почему BFS гарантирует кратчайший путь на невзвешенной сетке.")
+    bullet(doc, "Как переносить подход в новые задачи.")
 
-    body(doc,
-        "Три картинки — три разных мира внутри одной 3D-сцены:")
-    bullet(doc, "поверхность — мир, заданный формулой;")
-    bullet(doc, "лабиринт — мир, заданный таблицей;")
-    bullet(doc, "маршрут — мир, заданный алгоритмом.")
-
-    body(doc,
-        "Во всех трёх случаях математика и программирование работают "
-        "вместе: Python считает, Blender показывает. Это и есть основа "
-        "вычислительной геометрии, компьютерной графики и игр — от "
-        "школьного уровня до игровых студий.")
-
-    h2(doc, "Куда двигаться дальше")
-    bullet(doc,
-        "Поверхность с препятствиями. Можно искать путь не только в "
-        "плоском лабиринте, но и по «горам» — см. "
-        "scripts/pathfinding/visualize_path_in_blender.py и рендеры "
-        "assets/renders/path_*.png.")
-    bullet(doc,
-        "Geometry Nodes: интерактивный эквивалент того же, что мы делали "
-        "кодом, только мышкой в Blender'е. См. "
-        "scripts/setup_geometry_nodes_surface.py.")
-    bullet(doc,
-        "Более подробная методичка с разбором каждого файла проекта "
-        "лежит в docs/metodichka/old/методичка_подробная.md — она для "
-        "тех, кому интересна «внутрянка».")
-
-    note_box(doc,
-        "Полный код всех скриптов — в папке scripts/ репозитория. "
-        "Методичка специально оставлена короткой: она вводит в тему, "
-        "а код — в файлах, которые можно открыть, запустить и изменить.",
-        prefix="Где взять код")
+    h2(doc, "4.3 Точки затруднений")
+    numbered(doc, "Путаница между (row, col) и (x, y).")
+    numbered(doc, "Непонимание, зачем нужны и вершины, и грани.")
+    numbered(doc, "Сложность восстановления пути через came_from.")
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\chapter4_teacher_notes.png",
+        "Схема ручного BFS на мини-лабиринте (для объяснения в классе).",
+    )
+    doc.add_page_break()
 
 
-# ────────────────────────────────────────────────────────────
-# Основная функция
-# ────────────────────────────────────────────────────────────
+def build_chapter5(doc: Document) -> None:
+    h1(doc, "Глава 5. Самостоятельная работа студента")
+
+    h2(doc, "5.1 Формат мини-проекта")
+    numbered(doc, "Выбрать одну из поверхностей и модифицировать код.")
+    numbered(doc, "Провести 2–3 эксперимента с параметрами.")
+    numbered(doc, "Подготовить краткий отчёт со скриншотами и выводами.")
+
+    h2(doc, "5.2 Задания по уровням")
+    h3(doc, "Уровень 1 (обязательный)")
+    numbered(doc, "Изменить формулу в акте 1.")
+    numbered(doc, "Изменить карту в акте 2.")
+    numbered(doc, "Изменить start/goal в акте 3.")
+
+    h3(doc, "Уровень 2 (средний)")
+    numbered(doc, "Добавить параметр и сравнить результаты.")
+    numbered(doc, "Сделать маршрут визуально более читаемым.")
+    numbered(doc, "Сравнить два сценария по длине пути.")
+
+    h3(doc, "Уровень 3 (продвинутый)")
+    numbered(doc, "Реализовать A* и сравнить с BFS.")
+    numbered(doc, "Предложить собственный показатель сложности лабиринта.")
+    numbered(doc, "Добавить статистику в консольный вывод.")
+    numbered(doc, "Ввести маркеры *S (start) и *G (goal) и искать кратчайшую связь между ними.")
+
+    h2(doc, "5.3 Что должно быть в отчёте")
+    numbered(doc, "Цель.")
+    numbered(doc, "Что изменено в коде.")
+    numbered(doc, "Скриншоты «до/после».")
+    numbered(doc, "Короткие выводы.")
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\chapter5_report_example.png",
+        "Место для примера страницы студенческого отчёта.",
+    )
+    doc.add_page_break()
+
+
+def build_chapter6(doc: Document) -> None:
+    h1(doc, "Глава 6. Контроль и оценивание")
+
+    h2(doc, "6.1 Рубрика оценки")
+    table = doc.add_table(rows=1, cols=4)
+    table.style = "Table Grid"
+    hdr = table.rows[0].cells
+    hdr[0].text = "Критерий"
+    hdr[1].text = "0 баллов"
+    hdr[2].text = "1 балл"
+    hdr[3].text = "2 балла"
+    for cell in hdr:
+        set_cell_bg(cell, "DCE6F2")
+        for p in cell.paragraphs:
+            for r in p.runs:
+                r.bold = True
+    rubric_rows = [
+        ("Понимание математики", "нет связи", "частично", "уверенно"),
+        ("Работа с кодом", "не запускается", "запускается с помощью", "запускается и модифицируется"),
+        ("Результат в Blender", "нет", "базовый", "базовый + анализ"),
+        ("Объяснение BFS", "не объясняет", "частично", "пошагово"),
+        ("Отчёт", "неструктурирован", "базовый", "ясный + выводы"),
+    ]
+    for criterion, s0, s1, s2 in rubric_rows:
+        cells = table.add_row().cells
+        cells[0].text = criterion
+        cells[1].text = s0
+        cells[2].text = s1
+        cells[3].text = s2
+
+    h2(doc, "6.2 Минимальный проходной результат")
+    numbered(doc, "Запущены все 3 акта.")
+    numbered(doc, "Сделана минимум 1 осмысленная модификация в каждом акте.")
+    numbered(doc, "Студент объясняет логику BFS на своём примере.")
+
+    h2(doc, "6.3 Формат защиты")
+    bullet(doc, "5–7 минут демонстрации.")
+    bullet(doc, "2–3 уточняющих вопроса.")
+    bullet(doc, "Короткая рефлексия: что получилось и что было сложно.")
+    doc.add_page_break()
+
+
+def build_chapter7(doc: Document) -> None:
+    h1(doc, "Глава 7. Куда двигаться дальше")
+    numbered(doc, "На карте лабиринта явно задавать *S и *G и находить кратчайшую связь между ними.")
+    numbered(doc, "Поиск пути на реальной поверхности z = f(x, y).")
+    numbered(doc, "Сравнение BFS, Dijkstra и A* на общих сценариях.")
+    numbered(doc, "Тепловые карты сложности маршрута.")
+    numbered(doc, "Анимация процесса обхода в Blender.")
+    numbered(doc, "Процедурная генерация лабиринтов как следующий этап.")
+    body(
+        doc,
+        "Рекомендуемая лестница сложности: сначала визуализация карты, затем BFS между "
+        "start/goal, далее фиксированные роли *S/*G в данных, и только потом A* и 3D-маршрутизация.",
+    )
+    screenshot_placeholder(
+        doc,
+        "assets\\metodichka\\chapter7_future.png",
+        "Итоговый коллаж: поверхность, лабиринт, найденный путь.",
+    )
+    doc.add_page_break()
+
+
+def build_appendix_a(doc: Document) -> None:
+    h1(doc, "Приложение А. Типичные ошибки")
+
+    table = doc.add_table(rows=1, cols=3)
+    table.style = "Table Grid"
+
+    hdr = table.rows[0].cells
+    hdr[0].text = "Симптом"
+    hdr[1].text = "Причина"
+    hdr[2].text = "Решение"
+    for cell in hdr:
+        set_cell_bg(cell, "DCE6F2")
+        for p in cell.paragraphs:
+            for r in p.runs:
+                r.bold = True
+
+    rows = [
+        ("После Run Script ничего не видно", "Объект вне кадра", "Выделите объект и нажмите Numpad ."),
+        ("NameError в консоли", "Опечатка в имени переменной", "Проверьте идентичность имён в коде."),
+        ("IndexError в BFS", "Выход за границы матрицы", "Проверьте размеры и внешние стены лабиринта."),
+        ("Blender подвисает", "Слишком большой N или карта", "Уменьшите параметры для первого запуска."),
+        ("Маршрут проходит неверно", "start/goal задан в стене", "Используйте координаты проходов (ячейки со значением 0)."),
+    ]
+    for symptom, cause, fix in rows:
+        cells = table.add_row().cells
+        cells[0].text = symptom
+        cells[1].text = cause
+        cells[2].text = fix
+
+    doc.add_page_break()
+
+
+def build_appendix_b(doc: Document) -> None:
+    h1(doc, "Приложение Б. Глоссарий")
+    bullet(doc, "Mesh — полигональная геометрия (вершины + грани).")
+    bullet(doc, "Vertex (вершина) — точка в 3D-координатах.")
+    bullet(doc, "Face (грань) — полигон между вершинами.")
+    bullet(doc, "Discretization — представление непрерывной функции на конечной сетке.")
+    bullet(doc, "BFS — поиск в ширину, обход графа слоями.")
+    bullet(doc, "Эвристика — приблизительная оценка расстояния до цели.")
+    bullet(doc, "Scripting workspace — вкладка Blender для запуска Python-кода.")
+    bullet(doc, "Viewport — рабочее окно 3D-сцены.")
+    bullet(doc, "Amplitude — параметр, задающий высоту/амплитуду рельефа.")
+    bullet(doc, "Frequency — параметр частоты колебаний поверхности.")
+    bullet(doc, "Gradient — направление максимального роста функции.")
+
 
 def build_docx() -> None:
-    print("[START] Создание Методичка.docx ...")
+    print("[START] Создание расширенной Методичка.docx...")
 
     doc = Document()
     setup_page(doc)
 
-    # Базовый стиль
     style = doc.styles["Normal"]
     style.font.name = "Times New Roman"
     style.font.size = Pt(11)
     style.paragraph_format.line_spacing = Pt(14)
 
     build_title_page(doc)
-    build_intro(doc)
+    build_toc(doc)
+    build_introduction(doc)
+    build_chapter0(doc)
+    build_chapter1(doc)
+    build_chapter2(doc)
+    build_chapter3_intro(doc)
     build_act1(doc)
     build_act2(doc)
     build_act3(doc)
-    build_conclusion(doc)
+    build_chapter4(doc)
+    build_chapter5(doc)
+    build_chapter6(doc)
+    build_chapter7(doc)
+    build_appendix_a(doc)
+    build_appendix_b(doc)
 
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
     doc.save(OUTPUT_PATH)
     size_kb = os.path.getsize(OUTPUT_PATH) // 1024
-    print(f"[DONE] Сохранено: {OUTPUT_PATH}  ({size_kb} KB)")
+    print(f"[DONE] Сохранено: {OUTPUT_PATH} ({size_kb} KB)")
 
 
 if __name__ == "__main__":

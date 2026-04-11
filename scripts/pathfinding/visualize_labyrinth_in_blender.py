@@ -1,7 +1,7 @@
 r"""
 visualize_labyrinth_in_blender.py
 =================================
-Генерация лабиринта и визуализация пути (A*/Dijkstra) в Blender.
+Генерация лабиринта и визуализация пути (A*/Dijkstra/Bidirectional BFS) в Blender.
 
 Примеры:
 1) Быстрый запуск с дефолтами:
@@ -9,6 +9,9 @@ visualize_labyrinth_in_blender.py
 
 2) Свой размер и seed:
    blender --background --python scripts\pathfinding\visualize_labyrinth_in_blender.py -- --rows 25 --cols 25 --seed 7 --algorithm dijkstra --output assets\renders\labyrinth_25x25_dijkstra.png
+
+3) Bidirectional BFS (короткое прикладное расширение):
+   blender --background --python scripts\pathfinding\visualize_labyrinth_in_blender.py -- --rows 25 --cols 25 --seed 7 --algorithm bibfs --output assets\renders\labyrinth_25x25_bibfs.png
 
 Вне Blender скрипт также работает — он напечатает ASCII-лабиринт с маршрутом
 и (опционально) сохранит путь в CSV.
@@ -78,7 +81,7 @@ def parse_cli() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42, help="Seed генерации.")
     parser.add_argument(
         "--algorithm",
-        choices=("astar", "dijkstra"),
+        choices=("astar", "dijkstra", "bibfs"),
         default="astar",
         help="Алгоритм поиска пути.",
     )

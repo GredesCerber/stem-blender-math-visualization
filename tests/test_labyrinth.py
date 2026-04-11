@@ -75,6 +75,14 @@ class LabyrinthPathfindingTests(unittest.TestCase):
         result = find_path_in_maze(maze, start, goal, algorithm="dijkstra")
         self.assertTrue(result.success)
 
+    def test_bidirectional_bfs_finds_path(self) -> None:
+        maze = generate_maze(21, 21, seed=42)
+        start, goal = maze_start_goal(maze)
+        result = find_path_in_maze(maze, start, goal, algorithm="bibfs")
+        self.assertTrue(result.success)
+        self.assertEqual(result.path[0], start)
+        self.assertEqual(result.path[-1], goal)
+
     def test_path_passes_only_through_free_cells(self) -> None:
         maze = generate_maze(21, 21, seed=42)
         start, goal = maze_start_goal(maze)
@@ -105,7 +113,9 @@ class LabyrinthPathfindingTests(unittest.TestCase):
         start, goal = maze_start_goal(maze)
         a = find_path_in_maze(maze, start, goal, algorithm="astar")
         d = find_path_in_maze(maze, start, goal, algorithm="dijkstra")
+        b = find_path_in_maze(maze, start, goal, algorithm="bidirectional")
         self.assertEqual(len(a.path), len(d.path))
+        self.assertEqual(len(a.path), len(b.path))
 
 
 class LabyrinthIntegrationTests(unittest.TestCase):

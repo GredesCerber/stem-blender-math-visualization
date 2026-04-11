@@ -58,3 +58,8 @@ build/
 
 # LibreOffice lock files
 .~lock.*#
+
+# Microsoft Office lock files
+~$*.docx
+~$*.xlsx
+~$*.pptx

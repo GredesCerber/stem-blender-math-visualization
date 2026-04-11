@@ -7,7 +7,7 @@ labyrinth.py
     0 = свободная ячейка
     1 = стена
 
-За счёт этого поиск пути (A*/Dijkstra) работает через ту же инфраструктуру
+За счёт этого поиск пути (A*/Dijkstra/Bidirectional BFS) работает через ту же инфраструктуру
 TerrainGraph без повторной дискретизации — критерий §12.5 AI_AGENT_HANDOFF.
 
 Примеры использования:
@@ -28,6 +28,7 @@ TerrainGraph без повторной дискретизации — крите
 from __future__ import annotations
 
 import random
+from collections import deque
 from collections.abc import Iterable
 
 from .cost_functions import CostWeights
@@ -162,6 +163,128 @@ def maze_to_terrain_graph(
     )
 
 
+def _validate_endpoints(graph: TerrainGraph, start: GridNode, goal: GridNode) -> None:
+    if start not in graph.nodes:
+        raise ValueError(f"Start-узел {start} отсутствует в графе.")
+    if goal not in graph.nodes:
+        raise ValueError(f"Goal-узел {goal} отсутствует в графе.")
+    if graph.is_blocked(start):
+        raise ValueError("Start-узел находится в блокированной зоне.")
+    if graph.is_blocked(goal):
+        raise ValueError("Goal-узел находится в блокированной зоне.")
+
+
+def _expand_bfs_layer(
+    graph: TerrainGraph,
+    frontier: deque[GridNode],
+    parents_this: dict[GridNode, GridNode | None],
+    parents_other: dict[GridNode, GridNode | None],
+) -> tuple[GridNode | None, int, int]:
+    popped_nodes = 0
+    expanded_edges = 0
+    for _ in range(len(frontier)):
+        current = frontier.popleft()
+        popped_nodes += 1
+        for neighbor in graph.neighbors(current):
+            expanded_edges += 1
+            if neighbor in parents_this:
+                continue
+            parents_this[neighbor] = current
+            if neighbor in parents_other:
+                return neighbor, popped_nodes, expanded_edges
+            frontier.append(neighbor)
+    return None, popped_nodes, expanded_edges
+
+
+def _reconstruct_bidirectional_path(
+    meeting: GridNode,
+    parents_from_start: dict[GridNode, GridNode | None],
+    parents_from_goal: dict[GridNode, GridNode | None],
+) -> list[GridNode]:
+    path_from_start = [meeting]
+    node = meeting
+    while parents_from_start[node] is not None:
+        node = parents_from_start[node]
+        path_from_start.append(node)
+    path_from_start.reverse()
+
+    path_to_goal: list[GridNode] = []
+    node = meeting
+    while parents_from_goal[node] is not None:
+        node = parents_from_goal[node]
+        path_to_goal.append(node)
+
+    return path_from_start + path_to_goal
+
+
+def _bidirectional_bfs(
+    graph: TerrainGraph,
+    start: GridNode,
+    goal: GridNode,
+) -> SearchResult:
+    _validate_endpoints(graph, start, goal)
+    if start == goal:
+        return SearchResult(
+            algorithm="bidirectional_bfs",
+            start=start,
+            goal=goal,
+            path=[start],
+            total_cost=0.0,
+            visited_nodes=1,
+            expanded_edges=0,
+        )
+
+    frontier_from_start: deque[GridNode] = deque([start])
+    frontier_from_goal: deque[GridNode] = deque([goal])
+    parents_from_start: dict[GridNode, GridNode | None] = {start: None}
+    parents_from_goal: dict[GridNode, GridNode | None] = {goal: None}
+
+    visited_nodes = 0
+    expanded_edges = 0
+    meeting: GridNode | None = None
+
+    while frontier_from_start and frontier_from_goal:
+        meeting, popped, expanded = _expand_bfs_layer(
+            graph, frontier_from_start, parents_from_start, parents_from_goal
+        )
+        visited_nodes += popped
+        expanded_edges += expanded
+        if meeting is not None:
+            break
+
+        meeting, popped, expanded = _expand_bfs_layer(
+            graph, frontier_from_goal, parents_from_goal, parents_from_start
+        )
+        visited_nodes += popped
+        expanded_edges += expanded
+        if meeting is not None:
+            break
+
+    if meeting is None:
+        return SearchResult(
+            algorithm="bidirectional_bfs",
+            start=start,
+            goal=goal,
+            path=[],
+            total_cost=float("inf"),
+            visited_nodes=visited_nodes,
+            expanded_edges=expanded_edges,
+        )
+
+    path = _reconstruct_bidirectional_path(
+        meeting, parents_from_start, parents_from_goal
+    )
+    return SearchResult(
+        algorithm="bidirectional_bfs",
+        start=start,
+        goal=goal,
+        path=path,
+        total_cost=float(max(len(path) - 1, 0)),
+        visited_nodes=visited_nodes,
+        expanded_edges=expanded_edges,
+    )
+
+
 def find_path_in_maze(
     maze: MazeGrid,
     start: GridNode,
@@ -178,7 +301,7 @@ def find_path_in_maze(
         maze: 2D-лабиринт.
         start: (col, row) — начальная ячейка (должна быть свободной).
         goal: (col, row) — конечная ячейка (должна быть свободной).
-        algorithm: "astar" или "dijkstra".
+        algorithm: "astar", "dijkstra" или "bidirectional_bfs".
         cell_size: Размер ячейки.
         connectivity: 4 или 8.
         weights: Веса стоимости. По умолчанию — только длина ребра
@@ -187,9 +310,6 @@ def find_path_in_maze(
     Returns:
         SearchResult с найденным путём (или пустым path, если пути нет).
     """
-    if weights is None:
-        weights = CostWeights(w_len=1.0, w_slope=0.0, w_risk=0.0, alpha=0.0)
-
     graph = maze_to_terrain_graph(
         maze,
         cell_size=cell_size,
@@ -197,11 +317,19 @@ def find_path_in_maze(
     )
 
     algo = algorithm.strip().lower()
+    if algo in {"bidirectional_bfs", "bidirectional", "bi-bfs", "bi_bfs", "bibfs"}:
+        return _bidirectional_bfs(graph, start, goal)
+
+    if weights is None:
+        weights = CostWeights(w_len=1.0, w_slope=0.0, w_risk=0.0, alpha=0.0)
+
     if algo in {"astar", "a*", "a-star"}:
         return a_star(graph, start, goal, weights=weights)
     if algo in {"dijkstra", "djikstra"}:
         return dijkstra(graph, start, goal, weights=weights)
-    raise ValueError("algorithm должен быть 'astar' или 'dijkstra'.")
+    raise ValueError(
+        "algorithm должен быть 'astar', 'dijkstra' или 'bidirectional_bfs'."
+    )
 
 
 def print_maze(
