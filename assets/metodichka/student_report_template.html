@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Отчёт по лабораторной работе</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 40px;
+            background-color: #f5f5f5;
+            line-height: 1.6;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #1a1a2e;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        .section-title {
+            color: #0f3c78;
+            font-size: 16px;
+            font-weight: bold;
+            margin-top: 25px;
+            margin-bottom: 10px;
+            border-bottom: 2px solid #0f3c78;
+            padding-bottom: 5px;
+        }
+        .code-block {
+            background-color: #f0f0f0;
+            border-left: 4px solid #0f3c78;
+            padding: 15px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            overflow-x: auto;
+        }
+        .screenshot {
+            margin: 20px 0;
+            text-align: center;
+            border: 1px solid #ddd;
+            padding: 15px;
+            background-color: #fafafa;
+        }
+        .screenshot img {
+            max-width: 100%;
+            border-radius: 4px;
+        }
+        .caption {
+            text-align: center;
+            color: #666;
+            font-size: 12px;
+            margin-top: 10px;
+            font-style: italic;
+        }
+        p {
+            margin: 10px 0;
+            text-align: justify;
+        }
+        .student-info {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 20px;
+        }
+        .conclusion {
+            background-color: #e8f0e8;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 20px;
+        }
+        hr {
+            margin: 30px 0;
+            border: none;
+            border-top: 1px solid #ddd;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Отчёт по лабораторной работе</h1>
+        <p class="subtitle">«Визуализация математических поверхностей в Blender»</p>
+
+        <div class="student-info">
+            <strong>Студент:</strong> Иванов И.И., 11A класс<br>
+            <strong>Дата:</strong> 10 апреля 2026<br>
+            <strong>Преподаватель:</strong> Петров П.П.
+        </div>
+
+        <div class="section-title">1. Цель работы</div>
+        <p>Изучить процесс визуализации математических функций двух переменных в трёхмерной графике. Научиться создавать поверхности z = f(x, y) в Blender с помощью Python-скрипта и раскрашивать их по высоте для наглядной демонстрации формы функции.</p>
+
+        <div class="section-title">2. Что было изменено в коде</div>
+        <p><strong>Исходная функция (волна):</strong></p>
+        <div class="code-block">z = A·sin(k·x)·cos(k·y)</div>
+
+        <p><strong>Новая функция (модифицированная):</strong></p>
+        <div class="code-block">z = A·(sin(k·x) + cos(k·y))</div>
+
+        <p><strong>Изменённая часть скрипта:</strong></p>
+        <div class="code-block">
+def f(x, y):<br>
+&nbsp;&nbsp;&nbsp;&nbsp;k = 1.5  # частота<br>
+&nbsp;&nbsp;&nbsp;&nbsp;return 1.0 * (math.sin(k * x) + math.cos(k * y))<br>
+        </div>
+
+        <p><strong>Объяснение:</strong> Вместо произведения sin и cos я использовал их сумму. Это привело к более интересной форме — волна стала выглядеть как «волнистая стена» с периодическими гребнями в двух направлениях.</p>
+
+        <div class="section-title">3. Результат в Blender</div>
+        <div class="screenshot">
+            <p style="color: #999; font-size: 12px;">[Здесь должен быть скриншот из Blender Viewport]</p>
+            <p style="color: #999; font-size: 11px;">Пример: цветная поверхность, раскрашенная от синего (низ) до красного (верх)</p>
+        </div>
+
+        <div class="section-title">4. Выводы</div>
+        <div class="conclusion">
+            <p><strong>Вывод 1:</strong> В работе удалось успешно модифицировать формулу и визуализировать результат. Изменение с произведения на сумму существенно изменило форму поверхности — она стала более «волнистой» и менее острой, чем исходная.</p>
+
+            <p><strong>Вывод 2:</strong> Цветовой градиент (синий → красный) очень помогает понять форму функции на глаз. По цвету видно, где у функции максимумы и минимумы. Это подтверждает, что визуализация — мощный инструмент для изучения математики.</p>
+
+            <p><strong>Вывод 3:</strong> Python в Blender позволяет быстро прототипировать идеи. Вместо того, чтобы рисовать инструментами самого Blender, я написал 3 строки кода и получил готовую 3D-модель. Это очень удобно для математических экспериментов.</p>
+        </div>
+
+        <hr>
+        <p style="font-size: 12px; color: #999; text-align: center;">
+            Отчёт подготовлен в соответствии с требованиями практикума по 3D-визуализации.<br>
+            Все скрипты сохранены в папке <code>examples/standalone/</code>.
+        </p>
+    </div>
+</body>
+</html>
