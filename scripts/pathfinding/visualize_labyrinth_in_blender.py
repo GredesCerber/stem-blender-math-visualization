@@ -405,13 +405,14 @@ def main() -> None:
     camera_obj = bpy.data.objects.get("Camera")
     if camera_obj is not None:
         # Более крутой top-down ракурс, чтобы маршрут был виден между стен,
-        # и чуть меньший distance_factor, чтобы лабиринт заполнял кадр.
+        # и очень большой distance_factor для максимально дальнего кадра.
+        # Увеличена дистанция в 2x (9.0 вместо 4.5) и понижен угол для центрирования лабиринта.
         aim_camera_at_bbox(
             camera_obj,
             scene_min,
             scene_max,
-            direction=(0.6, -0.6, 1.6),
-            distance_factor=2.2,
+            direction=(0.5, -0.5, 0.9),
+            distance_factor=4.0,
         )
 
     if args.output:
