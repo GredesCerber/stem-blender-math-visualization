@@ -1,11 +1,11 @@
 """
 build_metodichka_docx.py
 ========================
-Генерирует docs/metodichka/Методичка.docx по VISION_V2:
-- self-contained акты;
-- запуск через Blender Scripting (без CLI в методичке);
-- BFS в акте 3;
-- код актов читается из examples/standalone/*.
+Генерирует docs/metodichka/Методичка.docx:
+- 10 глав (без «актов»);
+- self-contained скрипты для Blender Scripting;
+- BFS в главе 5;
+- код читается из examples/standalone/*.
 
 Запуск:
     python scripts/build_metodichka_docx.py
@@ -35,6 +35,23 @@ COLOR_DARK = RGBColor(0x1A, 0x1A, 0x2E)
 COLOR_ACCENT = RGBColor(0x16, 0x21, 0x3E)
 COLOR_BLUE = RGBColor(0x0F, 0x3C, 0x78)
 COLOR_CODE_FG = RGBColor(0x1E, 0x3A, 0x5F)
+
+BG_CODE = "EEF2F8"
+BG_NOTE_TEACHER = "FFF8DC"
+BG_NOTE_GOAL = "E8F0E8"
+BG_SCREENSHOT = "E8F4FF"
+BG_TABLE_HEADER = "DCE6F2"
+
+
+# ── helpers ──────────────────────────────────────────────────────────
+
+def _set_para_bg(para, hex_color: str) -> None:
+    p_pr = para._p.get_or_add_pPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), hex_color)
+    p_pr.append(shd)
 
 
 def set_cell_bg(cell, hex_color: str) -> None:
@@ -137,21 +154,28 @@ def body_plain(doc: Document, text: str) -> None:
 
 
 def bullet(doc: Document, text: str) -> None:
-    para = doc.add_paragraph(style="List Bullet")
-    para.paragraph_format.left_indent = Cm(0.75)
+    para = doc.add_paragraph()
+    para.paragraph_format.left_indent = Cm(1.0)
+    para.paragraph_format.first_line_indent = Cm(-0.5)
     para.paragraph_format.space_before = Pt(2)
     para.paragraph_format.space_after = Pt(2)
-    run = para.add_run(text)
+    run = para.add_run(f"\u2022  {text}")
     run.font.size = Pt(11)
 
 
-def numbered(doc: Document, text: str) -> None:
-    para = doc.add_paragraph(style="List Number")
-    para.paragraph_format.left_indent = Cm(0.75)
-    para.paragraph_format.space_before = Pt(2)
-    para.paragraph_format.space_after = Pt(2)
-    run = para.add_run(text)
-    run.font.size = Pt(11)
+def numbered_list(doc: Document, items: list[str]) -> None:
+    for i, text in enumerate(items, 1):
+        para = doc.add_paragraph()
+        para.paragraph_format.left_indent = Cm(1.0)
+        para.paragraph_format.first_line_indent = Cm(-0.5)
+        para.paragraph_format.space_before = Pt(2)
+        para.paragraph_format.space_after = Pt(2)
+        r_num = para.add_run(f"{i}. ")
+        r_num.bold = True
+        r_num.font.size = Pt(11)
+        r_num.font.color.rgb = COLOR_BLUE
+        r_text = para.add_run(text)
+        r_text.font.size = Pt(11)
 
 
 def code_block(doc: Document, lines: list[str], caption: str = "") -> None:
@@ -170,12 +194,7 @@ def code_block(doc: Document, lines: list[str], caption: str = "") -> None:
         para.paragraph_format.space_after = Pt(0)
         para.paragraph_format.left_indent = Cm(0.5)
         para.paragraph_format.right_indent = Cm(0.5)
-        p_pr = para._p.get_or_add_pPr()
-        shd = OxmlElement("w:shd")
-        shd.set(qn("w:val"), "clear")
-        shd.set(qn("w:color"), "auto")
-        shd.set(qn("w:fill"), "EEF2F8")
-        p_pr.append(shd)
+        _set_para_bg(para, BG_CODE)
         run = para.add_run(line if line else " ")
         run.font.name = "Courier New"
         run.font.size = Pt(9)
@@ -184,18 +203,14 @@ def code_block(doc: Document, lines: list[str], caption: str = "") -> None:
     doc.add_paragraph().paragraph_format.space_after = Pt(4)
 
 
-def note_box(doc: Document, text: str, prefix: str = "📌 Примечание") -> None:
+def note_box(doc: Document, text: str, prefix: str = "\U0001f4cc \u041f\u0440\u0438\u043c\u0435\u0447\u0430\u043d\u0438\u0435",
+             bg: str = BG_NOTE_TEACHER) -> None:
     para = doc.add_paragraph()
     para.paragraph_format.space_before = Pt(8)
     para.paragraph_format.space_after = Pt(8)
     para.paragraph_format.left_indent = Cm(0.5)
     para.paragraph_format.right_indent = Cm(0.5)
-    p_pr = para._p.get_or_add_pPr()
-    shd = OxmlElement("w:shd")
-    shd.set(qn("w:val"), "clear")
-    shd.set(qn("w:color"), "auto")
-    shd.set(qn("w:fill"), "FFF8DC")
-    p_pr.append(shd)
+    _set_para_bg(para, bg)
     r1 = para.add_run(f"{prefix}:  ")
     r1.bold = True
     r1.font.size = Pt(10)
@@ -205,24 +220,43 @@ def note_box(doc: Document, text: str, prefix: str = "📌 Примечание"
     r2.font.color.rgb = RGBColor(0x4A, 0x3C, 0x00)
 
 
+def goal_box(doc: Document, title: str, items: list[str]) -> None:
+    para = doc.add_paragraph()
+    para.paragraph_format.space_before = Pt(10)
+    para.paragraph_format.space_after = Pt(4)
+    para.paragraph_format.left_indent = Cm(0.5)
+    para.paragraph_format.right_indent = Cm(0.5)
+    _set_para_bg(para, BG_NOTE_GOAL)
+    r1 = para.add_run(f"\U0001f3af {title}")
+    r1.bold = True
+    r1.font.size = Pt(11)
+    r1.font.color.rgb = RGBColor(0x2E, 0x6B, 0x2E)
+
+    for item in items:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(1)
+        p.paragraph_format.space_after = Pt(1)
+        p.paragraph_format.left_indent = Cm(1.0)
+        p.paragraph_format.right_indent = Cm(0.5)
+        _set_para_bg(p, BG_NOTE_GOAL)
+        r = p.add_run(f"\u2713  {item}")
+        r.font.size = Pt(10)
+        r.font.color.rgb = RGBColor(0x2E, 0x5E, 0x2E)
+
+
 def screenshot_placeholder(doc: Document, rel_path: str, caption: str) -> None:
     para = doc.add_paragraph()
     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     para.paragraph_format.space_before = Pt(12)
     para.paragraph_format.space_after = Pt(2)
-    p_pr = para._p.get_or_add_pPr()
-    shd = OxmlElement("w:shd")
-    shd.set(qn("w:val"), "clear")
-    shd.set(qn("w:color"), "auto")
-    shd.set(qn("w:fill"), "E8F4FF")
-    p_pr.append(shd)
+    _set_para_bg(para, BG_SCREENSHOT)
 
-    r1 = para.add_run("📸  МЕСТО ДЛЯ СКРИНШОТА\n")
+    r1 = para.add_run("\U0001f4f8  \u041c\u0415\u0421\u0422\u041e \u0414\u041b\u042f \u0421\u041a\u0420\u0418\u041d\u0428\u041e\u0422\u0410\n")
     r1.bold = True
     r1.font.size = Pt(11)
     r1.font.color.rgb = RGBColor(0x0D, 0x47, 0xA1)
 
-    r2 = para.add_run(f"Вставить файл: {rel_path}\n")
+    r2 = para.add_run(f"\u0412\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u0444\u0430\u0439\u043b: {rel_path}\n")
     r2.font.size = Pt(9)
     r2.font.color.rgb = RGBColor(0x1A, 0x5C, 0xAA)
 
@@ -247,7 +281,7 @@ def setup_page(doc: Document) -> None:
     footer_para = footer.paragraphs[0]
     footer_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     footer_para.clear()
-    run = footer_para.add_run("Страница ")
+    run = footer_para.add_run("\u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0430 ")
     run.font.size = Pt(9)
     run.font.color.rgb = RGBColor(0x88, 0x88, 0x99)
     fld_char_1 = OxmlElement("w:fldChar")
@@ -265,7 +299,7 @@ def setup_page(doc: Document) -> None:
     header = section.header
     header_para = header.paragraphs[0]
     header_para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    r = header_para.add_run("Математика в 3D: от формулы к маршруту")
+    r = header_para.add_run("\u041c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430 \u0432 3D: \u043e\u0442 \u0444\u043e\u0440\u043c\u0443\u043b\u044b \u043a \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0443")
     r.font.size = Pt(8)
     r.italic = True
     r.font.color.rgb = RGBColor(0x88, 0x88, 0x99)
@@ -273,17 +307,19 @@ def setup_page(doc: Document) -> None:
 
 def read_code_lines(path: str) -> list[str]:
     if not os.path.exists(path):
-        raise FileNotFoundError(f"Не найден файл кода для методички: {path}")
+        raise FileNotFoundError(f"\u041d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d \u0444\u0430\u0439\u043b: {path}")
     with open(path, "r", encoding="utf-8") as f:
         return [line.rstrip("\n") for line in f.readlines()]
 
+
+# ── sections ─────────────────────────────────────────────────────────
 
 def build_title_page(doc: Document) -> None:
     doc.add_paragraph().paragraph_format.space_after = Pt(40)
 
     t = doc.add_paragraph()
     t.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = t.add_run("STEM-ПРОЕКТ")
+    run = t.add_run("STEM-\u041f\u0420\u041e\u0415\u041a\u0422")
     run.bold = True
     run.font.size = Pt(14)
     run.font.color.rgb = RGBColor(0x55, 0x66, 0x88)
@@ -292,7 +328,7 @@ def build_title_page(doc: Document) -> None:
 
     t2 = doc.add_paragraph()
     t2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run2 = t2.add_run("Математика в 3D:\nот формулы к маршруту")
+    run2 = t2.add_run("\u041c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430 \u0432 3D:\n\u043e\u0442 \u0444\u043e\u0440\u043c\u0443\u043b\u044b \u043a \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0443")
     run2.bold = True
     run2.font.size = Pt(24)
     run2.font.color.rgb = COLOR_DARK
@@ -301,7 +337,7 @@ def build_title_page(doc: Document) -> None:
 
     sub = doc.add_paragraph()
     sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r = sub.add_run("Полное методическое пособие по Blender + Python")
+    r = sub.add_run("\u041f\u043e\u043b\u043d\u043e\u0435 \u043c\u0435\u0442\u043e\u0434\u0438\u0447\u0435\u0441\u043a\u043e\u0435 \u043f\u043e\u0441\u043e\u0431\u0438\u0435 \u043f\u043e Blender + Python")
     r.italic = True
     r.font.size = Pt(14)
     r.font.color.rgb = RGBColor(0x44, 0x55, 0x77)
@@ -310,10 +346,10 @@ def build_title_page(doc: Document) -> None:
     doc.add_paragraph().paragraph_format.space_after = Pt(20)
 
     for line in [
-        "Предмет: математика + информатика + 3D-технологии",
-        "Класс: 10–11 / первый курс",
-        "Инструменты: Blender 4.x/5.x, Python 3.10+",
-        "Формат: 6–8 учебных часов, теория + 3 практических акта + самостоятельная работа",
+        "\u041f\u0440\u0435\u0434\u043c\u0435\u0442: \u043c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430 + \u0438\u043d\u0444\u043e\u0440\u043c\u0430\u0442\u0438\u043a\u0430 + 3D-\u0442\u0435\u0445\u043d\u043e\u043b\u043e\u0433\u0438\u0438",
+        "\u041a\u043b\u0430\u0441\u0441: 10\u201311 / \u043f\u0435\u0440\u0432\u044b\u0439 \u043a\u0443\u0440\u0441",
+        "\u0418\u043d\u0441\u0442\u0440\u0443\u043c\u0435\u043d\u0442\u044b: Blender 4.x/5.x, Python 3.10+",
+        "\u0424\u043e\u0440\u043c\u0430\u0442: 6\u20138 \u0443\u0447\u0435\u0431\u043d\u044b\u0445 \u0447\u0430\u0441\u043e\u0432",
     ]:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -328,132 +364,122 @@ def build_title_page(doc: Document) -> None:
         run_img = img_para.add_run()
         run_img.add_picture(TITLE_IMAGE_PATH, width=Cm(15.0))
 
-        cap = doc.add_paragraph()
-        cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        cr = cap.add_run("Иллюстрация: математика и 3D-визуализация в Blender")
-        cr.italic = True
-        cr.font.size = Pt(9)
-        cr.font.color.rgb = RGBColor(0x55, 0x66, 0x88)
-
     doc.add_page_break()
 
 
 def build_toc(doc: Document) -> None:
-    h1(doc, "Оглавление")
-    numbered(doc, "Введение. Актуальность и прикладной контекст")
-    numbered(doc, "Глава 0. Зачем это всё?")
-    numbered(doc, "Глава 1. Математическая база")
-    numbered(doc, "Глава 2. Blender и Python: базовые принципы")
-    numbered(doc, "Глава 3. Практический модуль (3 акта)")
-    bullet(doc, "Акт 1. Формула становится формой")
-    bullet(doc, "Акт 2. Лабиринт как мир из кубиков")
-    bullet(doc, "Акт 3. Компьютер ищет выход (BFS)")
-    numbered(doc, "Глава 4. Методические комментарии для преподавателя")
-    numbered(doc, "Глава 5. Самостоятельная работа студента")
-    numbered(doc, "Глава 6. Контроль и оценивание")
-    numbered(doc, "Глава 7. Куда двигаться дальше")
-    numbered(doc, "Приложение А. Типичные ошибки")
-    numbered(doc, "Приложение Б. Глоссарий")
+    h1(doc, "\u041e\u0433\u043b\u0430\u0432\u043b\u0435\u043d\u0438\u0435")
+
+    toc_items = [
+        "\u0413\u043b\u0430\u0432\u0430 0. \u0417\u0430\u0447\u0435\u043c \u044d\u0442\u043e \u0432\u0441\u0451?",
+        "\u0413\u043b\u0430\u0432\u0430 1. \u041c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0435\u0439",
+        "\u0413\u043b\u0430\u0432\u0430 2. \u041a\u0430\u043a Blender \u0441\u0442\u0440\u043e\u0438\u0442 3D \u0438\u0437 Python",
+        "\u0413\u043b\u0430\u0432\u0430 3. \u0421\u0442\u0440\u043e\u0438\u043c \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c",
+        "\u0413\u043b\u0430\u0432\u0430 4. \u0421\u0442\u0440\u043e\u0438\u043c \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442",
+        "\u0413\u043b\u0430\u0432\u0430 5. \u041f\u043e\u0438\u0441\u043a \u043f\u0443\u0442\u0438 \u2014 BFS",
+        "\u0413\u043b\u0430\u0432\u0430 6. \u0421\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 \u043f\u0440\u043e\u0435\u043a\u0442\u0430",
+        "\u0413\u043b\u0430\u0432\u0430 7. \u042d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u044b \u0438 \u0441\u0430\u043c\u043e\u0441\u0442\u043e\u044f\u0442\u0435\u043b\u044c\u043d\u0430\u044f \u0440\u0430\u0431\u043e\u0442\u0430",
+        "\u0413\u043b\u0430\u0432\u0430 8. \u041a\u043e\u043d\u0442\u0440\u043e\u043b\u044c \u0438 \u043e\u0446\u0435\u043d\u0438\u0432\u0430\u043d\u0438\u0435",
+        "\u0413\u043b\u0430\u0432\u0430 9. \u041a\u0443\u0434\u0430 \u0434\u0432\u0438\u0433\u0430\u0442\u044c\u0441\u044f \u0434\u0430\u043b\u044c\u0448\u0435",
+        "\u041f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0410. \u0422\u0438\u043f\u0438\u0447\u043d\u044b\u0435 \u043e\u0448\u0438\u0431\u043a\u0438",
+        "\u041f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0411. \u0413\u043b\u043e\u0441\u0441\u0430\u0440\u0438\u0439",
+    ]
+    for item in toc_items:
+        para = doc.add_paragraph()
+        para.paragraph_format.left_indent = Cm(0.5)
+        para.paragraph_format.space_before = Pt(3)
+        para.paragraph_format.space_after = Pt(3)
+        run = para.add_run(item)
+        run.font.size = Pt(11)
 
     add_horizontal_rule(doc)
-    h2(doc, "Как читать эту методичку")
-    bullet(doc, "Быстрый трек (1–2 занятия): глава 0 → глава 2 → акт 1 → акт 2 → акт 3 → глава 6.")
-    bullet(doc, "Полный трек (6–8 часов): проходить главы и акты последовательно.")
-    doc.add_page_break()
-
-
-def build_introduction(doc: Document) -> None:
-    h1(doc, "Введение. Актуальность и прикладной контекст")
-
-    h2(doc, "Почему лучше визуализировать, а не только говорить о графиках")
-    body(
-        doc,
-        "Когда графики обсуждаются только словами, студент запоминает формулу, "
-        "но не понимает её форму и поведение. 3D-визуализация делает абстракцию "
-        "наблюдаемой: сразу видно вершины, впадины и влияние параметров.",
-    )
-    body(
-        doc,
-        "Поэтому в этом курсе логика «от простого к сложному» начинается с визуального "
-        "наблюдения и эксперимента, а затем переходит к формальному разбору.",
-    )
-
-    h2(doc, "Где это применяется на практике")
-    bullet(doc, "Инженерия: анализ формы поверхностей и распределения нагрузок.")
-    bullet(doc, "Робототехника и навигация: поиск маршрутов между стартом и финишем.")
-    bullet(doc, "GameDev: генерация карт и pathfinding для агентов.")
-    bullet(doc, "Научная визуализация: интерпретация сложных функций и данных.")
-
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\intro_relevance.png",
-        "Схема: формула -> 3D-поверхность -> маршрут start/goal.",
-    )
+    h2(doc, "\u041a\u0430\u043a \u0447\u0438\u0442\u0430\u0442\u044c")
+    bullet(doc, "\u0411\u044b\u0441\u0442\u0440\u044b\u0439 \u0442\u0440\u0435\u043a (2\u20133 \u0437\u0430\u043d\u044f\u0442\u0438\u044f): \u0433\u043b\u0430\u0432\u0430 0 \u2192 \u0433\u043b\u0430\u0432\u0430 2 \u2192 \u0433\u043b\u0430\u0432\u044b 3\u20135 \u2192 \u0433\u043b\u0430\u0432\u0430 8.")
+    bullet(doc, "\u041f\u043e\u043b\u043d\u044b\u0439 \u0442\u0440\u0435\u043a (6\u20138 \u0447\u0430\u0441\u043e\u0432): \u0432\u0441\u0435 \u0433\u043b\u0430\u0432\u044b \u043f\u043e\u0441\u043b\u0435\u0434\u043e\u0432\u0430\u0442\u0435\u043b\u044c\u043d\u043e.")
     doc.add_page_break()
 
 
 def build_chapter0(doc: Document) -> None:
-    h1(doc, "Глава 0. Зачем это всё?")
-    body(
-        doc,
-        "Школьная математика часто остаётся «плоской»: формулы есть, а живого образа нет. "
-        "В этом пособии формулы сразу превращаются в объекты Blender, чтобы связь "
-        "между математикой и практикой была видна с первого занятия.",
-    )
-    h2(doc, "0.1 Что решает курс")
-    numbered(doc, "Понять, как из функции z = f(x, y) появляется 3D-поверхность.")
-    numbered(doc, "Увидеть, как таблица 0/1 превращается в сцену из кубов.")
-    numbered(doc, "Разобраться, как BFS находит кратчайший путь.")
-    h2(doc, "0.2 Результаты обучения")
-    bullet(doc, "Базовая работа с Blender Scripting.")
-    bullet(doc, "Чтение и модификация коротких Python-скриптов.")
-    bullet(doc, "Навык объяснять логику кода по шагам.")
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\chapter0_intro.png",
-        "Общий вид проекта в Blender: поверхность и учебная сцена.",
-    )
-    note_box(
-        doc,
-        "Ключевой принцип: каждый кодовый блок должен запускаться отдельно в Blender "
-        "без дополнительных зависимостей и без CLI-команд.",
-    )
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 0. \u0417\u0430\u0447\u0435\u043c \u044d\u0442\u043e \u0432\u0441\u0451?")
+
+    goal_box(doc, "\u0426\u0435\u043b\u0438 \u0433\u043b\u0430\u0432\u044b", [
+        "\u041f\u043e\u043d\u044f\u0442\u044c \u043c\u043e\u0442\u0438\u0432\u0430\u0446\u0438\u044e \u043f\u0440\u043e\u0435\u043a\u0442\u0430.",
+        "\u0423\u0437\u043d\u0430\u0442\u044c, \u0447\u0442\u043e \u043f\u043e\u043b\u0443\u0447\u0438\u0442 \u0441\u0442\u0443\u0434\u0435\u043d\u0442 \u043f\u043e \u0438\u0442\u043e\u0433\u0443.",
+        "\u041e\u0446\u0435\u043d\u0438\u0442\u044c \u0432\u0445\u043e\u0434\u043d\u043e\u0439 \u043f\u043e\u0440\u043e\u0433.",
+    ])
+
+    h2(doc, "0.1 \u041f\u0440\u043e\u0431\u043b\u0435\u043c\u0430")
+    body(doc,
+         "\u0412\u043e\u0437\u044c\u043c\u0451\u043c \u0444\u043e\u0440\u043c\u0443\u043b\u0443: z = sin(x) \u00b7 cos(y). "
+         "\u041d\u0430 \u0431\u0443\u043c\u0430\u0433\u0435 \u2014 \u043f\u0440\u043e\u0441\u0442\u043e \u0441\u0438\u043c\u0432\u043e\u043b\u044b. \u041c\u043d\u043e\u0433\u0438\u0435 \u0443\u0447\u0435\u043d\u0438\u043a\u0438 \u043c\u0435\u0445\u0430\u043d\u0438\u0447\u0435\u0441\u043a\u0438 "
+         "\u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u044e\u0442 \u0446\u0438\u0444\u0440\u044b, \u043d\u0435 \u0447\u0443\u0432\u0441\u0442\u0432\u0443\u044f \u0444\u043e\u0440\u043c\u044b \u0444\u0443\u043d\u043a\u0446\u0438\u0438. "
+         "\u0410 \u0432\u0435\u0434\u044c \u044d\u0442\u043e \u0432\u043e\u043b\u043d\u043e\u0432\u0430\u044f \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c \u2014 \u043a\u0430\u043a \u0440\u044f\u0431\u044c \u043d\u0430 \u0432\u043e\u0434\u0435.")
+
+    h2(doc, "0.2 \u0420\u0435\u0448\u0435\u043d\u0438\u0435")
+    numbered_list(doc, [
+        "\u0412\u044b\u0447\u0438\u0441\u043b\u044f\u0435\u043c \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0432 \u0442\u044b\u0441\u044f\u0447\u0430\u0445 \u0442\u043e\u0447\u0435\u043a.",
+        "\u0421\u0442\u0440\u043e\u0438\u043c 3D-\u043e\u0431\u044a\u0435\u043a\u0442 \u0432 Blender.",
+        "\u041a\u0440\u0430\u0441\u0438\u043c \u043f\u043e \u0432\u044b\u0441\u043e\u0442\u0435.",
+        "\u041d\u0430\u0445\u043e\u0434\u0438\u043c \u043a\u0440\u0430\u0442\u0447\u0430\u0439\u0448\u0438\u0439 \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u0447\u0435\u0440\u0435\u0437 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442.",
+    ])
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter0_intro.png",
+                           "\u041e\u0431\u0449\u0438\u0439 \u0432\u0438\u0434 \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0432 Blender.")
+
+    h2(doc, "0.3 \u041a\u0430\u043a\u0438\u0435 \u043d\u0430\u0432\u044b\u043a\u0438 \u043f\u043e\u043b\u0443\u0447\u0438\u0448\u044c")
+    bullet(doc, "Python: \u0444\u0443\u043d\u043a\u0446\u0438\u0438, \u0446\u0438\u043a\u043b\u044b, \u0441\u043f\u0438\u0441\u043a\u0438, \u0440\u0430\u0431\u043e\u0442\u0430 \u0441 Blender API.")
+    bullet(doc, "\u041c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430: \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0434\u0432\u0443\u0445 \u043f\u0435\u0440\u0435\u043c\u0435\u043d\u043d\u044b\u0445, \u0434\u0438\u0441\u043a\u0440\u0435\u0442\u0438\u0437\u0430\u0446\u0438\u044f.")
+    bullet(doc, "\u0418\u043d\u0444\u043e\u0440\u043c\u0430\u0442\u0438\u043a\u0430: \u0430\u043b\u0433\u043e\u0440\u0438\u0442\u043c BFS, \u043f\u043e\u0438\u0441\u043a \u043f\u0443\u0442\u0438.")
+    bullet(doc, "3D: mesh, \u0432\u0435\u0440\u0448\u0438\u043d\u044b, \u0433\u0440\u0430\u043d\u0438, \u043c\u0430\u0442\u0435\u0440\u0438\u0430\u043b\u044b.")
+
+    h2(doc, "0.4 \u0424\u043e\u0440\u043c\u0430\u0442 \u043a\u0443\u0440\u0441\u0430")
+    bullet(doc, "\u041e\u0431\u044a\u0451\u043c: 6\u20138 \u0430\u043a\u0430\u0434\u0435\u043c\u0438\u0447\u0435\u0441\u043a\u0438\u0445 \u0447\u0430\u0441\u043e\u0432.")
+    bullet(doc, "\u0422\u0438\u043f: \u043f\u0440\u0430\u043a\u0442\u0438\u043a\u0430 \u0441 \u043a\u043e\u0440\u043e\u0442\u043a\u0438\u043c\u0438 \u0442\u0435\u043e\u0440\u0435\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u043c\u0438 \u0432\u0441\u0442\u0430\u0432\u043a\u0430\u043c\u0438.")
+    bullet(doc, "\u041f\u043e\u0440\u043e\u0433: \u0431\u0430\u0437\u043e\u0432\u044b\u0435 \u0446\u0438\u043a\u043b\u044b Python (for, if) \u0438 \u043a\u043e\u043e\u0440\u0434\u0438\u043d\u0430\u0442\u044b.")
+    bullet(doc, "\u041f\u0440\u0438\u043d\u0446\u0438\u043f: \u043a\u0430\u0436\u0434\u044b\u0439 \u0441\u043a\u0440\u0438\u043f\u0442 \u0430\u0432\u0442\u043e\u043d\u043e\u043c\u0435\u043d \u2014 \u0432\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442\u0441\u044f \u0432 Blender Scripting \u0438 \u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442.")
+
+    note_box(doc,
+             "\u041a\u043b\u044e\u0447\u0435\u0432\u043e\u0439 \u043f\u0440\u0438\u043d\u0446\u0438\u043f: \u043a\u0430\u0436\u0434\u044b\u0439 \u0431\u043b\u043e\u043a \u043a\u043e\u0434\u0430 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u043e \u0432 Blender "
+             "\u0431\u0435\u0437 \u0434\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0445 \u0437\u0430\u0432\u0438\u0441\u0438\u043c\u043e\u0441\u0442\u0435\u0439.")
     doc.add_page_break()
 
 
 def build_chapter1(doc: Document) -> None:
-    h1(doc, "Глава 1. Математическая база")
-    h2(doc, "1.1 Что такое z = f(x, y)")
-    body(
-        doc,
-        "Если функция зависит от одной переменной (y = f(x)), мы получаем линию на плоскости. "
-        "Если функция зависит от двух переменных (z = f(x, y)), мы получаем поверхность в пространстве.",
-        bold_parts=["z = f(x, y)"],
-    )
-    body(doc, "Интуиция:")
-    bullet(doc, "x и y задают точку на «земле».")
-    bullet(doc, "z задаёт высоту в этой точке.")
-    bullet(doc, "Много точек вместе дают 3D-рельеф.")
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 1. \u041c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0435\u0439")
 
-    h2(doc, "1.2 Пять функций проекта")
+    goal_box(doc, "\u0426\u0435\u043b\u0438 \u0433\u043b\u0430\u0432\u044b", [
+        "\u041f\u043e\u043d\u044f\u0442\u044c, \u0447\u0442\u043e \u0442\u0430\u043a\u043e\u0435 \u0444\u0443\u043d\u043a\u0446\u0438\u044f \u0434\u0432\u0443\u0445 \u043f\u0435\u0440\u0435\u043c\u0435\u043d\u043d\u044b\u0445.",
+        "\u041f\u043e\u0437\u043d\u0430\u043a\u043e\u043c\u0438\u0442\u044c\u0441\u044f \u0441 \u043f\u044f\u0442\u044c\u044e \u0431\u0430\u0437\u043e\u0432\u044b\u043c\u0438 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044f\u043c\u0438.",
+        "\u0423\u0437\u043d\u0430\u0442\u044c, \u0447\u0442\u043e \u0442\u0430\u043a\u043e\u0435 \u0433\u0440\u0430\u0434\u0438\u0435\u043d\u0442.",
+    ])
+
+    h2(doc, "1.1 \u0427\u0442\u043e \u0442\u0430\u043a\u043e\u0435 z = f(x, y)?")
+    body(doc,
+         "\u041e\u0431\u044b\u0447\u043d\u0430\u044f \u0444\u0443\u043d\u043a\u0446\u0438\u044f y = f(x) \u0437\u0430\u0434\u0430\u0451\u0442 \u043a\u0440\u0438\u0432\u0443\u044e \u043d\u0430 \u043f\u043b\u043e\u0441\u043a\u043e\u0441\u0442\u0438. "
+         "\u0424\u0443\u043d\u043a\u0446\u0438\u044f \u0434\u0432\u0443\u0445 \u043f\u0435\u0440\u0435\u043c\u0435\u043d\u043d\u044b\u0445 z = f(x, y) \u0437\u0430\u0434\u0430\u0451\u0442 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c \u0432 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0435.",
+         bold_parts=["z = f(x, y)"])
+    body(doc,
+         "\u041f\u0440\u0438\u043c\u0435\u0440: z = x\u00b2 + y\u00b2. \u041f\u0440\u0438 x=1, y=1 \u2192 z=2. \u041f\u0440\u0438 x=0, y=0 \u2192 z=0. "
+         "\u042d\u0442\u043e \u043f\u0430\u0440\u0430\u0431\u043e\u043b\u043e\u0438\u0434 \u2014 \u043f\u0430\u0440\u0430\u0431\u043e\u043b\u0430, \u0432\u0440\u0430\u0449\u0451\u043d\u043d\u0430\u044f \u0432\u043e\u043a\u0440\u0443\u0433 \u043e\u0441\u0438.")
+
+    h2(doc, "1.2 \u041f\u044f\u0442\u044c \u0444\u0443\u043d\u043a\u0446\u0438\u0439 \u043f\u0440\u043e\u0435\u043a\u0442\u0430")
     table = doc.add_table(rows=1, cols=4)
     table.style = "Table Grid"
-    header = table.rows[0].cells
-    header[0].text = "Функция"
-    header[1].text = "Формула"
-    header[2].text = "Форма"
-    header[3].text = "Пример применения"
-    for cell in header:
-        set_cell_bg(cell, "DCE6F2")
+    hdr = table.rows[0].cells
+    hdr[0].text = "\u0424\u0443\u043d\u043a\u0446\u0438\u044f"
+    hdr[1].text = "\u0424\u043e\u0440\u043c\u0443\u043b\u0430"
+    hdr[2].text = "\u0424\u043e\u0440\u043c\u0430"
+    hdr[3].text = "\u0413\u0434\u0435 \u0432\u0441\u0442\u0440\u0435\u0447\u0430\u0435\u0442\u0441\u044f"
+    for cell in hdr:
+        set_cell_bg(cell, BG_TABLE_HEADER)
         for p in cell.paragraphs:
             for r in p.runs:
                 r.bold = True
     rows = [
-        ("paraboloid", "z = A*(x^2+y^2)", "чаша", "оптика, антенны"),
-        ("saddle", "z = A*(x^2-y^2)", "седло", "инженерные оболочки"),
-        ("wave", "z = A*sin(k*x)*cos(k*y)", "волна", "колебания, поля"),
-        ("ripple", "z = A*sin(k*r)", "круги", "волна от точки"),
-        ("gaussian", "z = A*exp(-(x^2+y^2)/sigma^2)", "купол", "статистика"),
+        ("paraboloid", "z = A\u00b7(x\u00b2+y\u00b2)", "\u0447\u0430\u0448\u0430", "\u0430\u043d\u0442\u0435\u043d\u043d\u044b, \u043b\u0438\u043d\u0437\u044b"),
+        ("saddle", "z = A\u00b7(x\u00b2\u2212y\u00b2)", "\u0441\u0435\u0434\u043b\u043e", "\u043e\u0431\u043e\u043b\u043e\u0447\u043a\u0438"),
+        ("wave", "z = A\u00b7sin(kx)\u00b7cos(ky)", "\u0440\u044f\u0431\u044c", "\u0432\u043e\u043b\u043d\u044b, \u043f\u043e\u043b\u044f"),
+        ("ripple", "z = A\u00b7sin(k\u00b7r)", "\u043a\u0440\u0443\u0433\u0438", "\u0432\u043e\u043b\u043d\u0430 \u043e\u0442 \u0442\u043e\u0447\u043a\u0438"),
+        ("gaussian", "z = A\u00b7exp(\u2212(x\u00b2+y\u00b2)/\u03c3\u00b2)", "\u043a\u0443\u043f\u043e\u043b", "\u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0430"),
     ]
     for name, formula, shape, area in rows:
         cells = table.add_row().cells
@@ -462,41 +488,42 @@ def build_chapter1(doc: Document) -> None:
         cells[2].text = shape
         cells[3].text = area
 
-    h2(doc, "1.3 Градиент и уклон")
-    body(doc, "Градиент указывает направление максимального роста функции.")
-    body_plain(doc, "∇f = (∂f/∂x, ∂f/∂y)")
-    body(
-        doc,
-        "Это связка с будущими задачами маршрутизации: путь можно выбирать не только "
-        "по длине, но и по «цене подъёма».",
-    )
+    h2(doc, "1.3 \u0413\u0440\u0430\u0434\u0438\u0435\u043d\u0442 \u0438 \u0443\u043a\u043b\u043e\u043d")
+    body(doc, "\u0413\u0440\u0430\u0434\u0438\u0435\u043d\u0442 \u0443\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u043d\u0430\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u043c\u0430\u043a\u0441\u0438\u043c\u0430\u043b\u044c\u043d\u043e\u0433\u043e \u0440\u043e\u0441\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438.")
+    body_plain(doc, "\u2207f = (\u2202f/\u2202x, \u2202f/\u2202y)")
+    body(doc, "\u042d\u0442\u043e \u0432\u0430\u0436\u043d\u043e \u0434\u043b\u044f \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0438\u0437\u0430\u0446\u0438\u0438: \u043f\u0443\u0442\u044c \u043c\u043e\u0436\u043d\u043e \u0432\u044b\u0431\u0438\u0440\u0430\u0442\u044c \u043d\u0435 \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u043e \u0434\u043b\u0438\u043d\u0435, \u043d\u043e \u0438 \u043f\u043e \u00ab\u0446\u0435\u043d\u0435 \u043f\u043e\u0434\u044a\u0451\u043c\u0430\u00bb.")
 
-    h2(doc, "1.4 Самостоятельное задание")
-    numbered(doc, "Нарисуйте от руки 5 форм из таблицы.")
-    numbered(doc, "Подпишите соответствующие формулы.")
-    numbered(doc, "Сверьте гипотезу после запуска актов.")
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\chapter1_shapes.png",
-        "Сравнение гипотезы студента и результата в Blender.",
-    )
+    h2(doc, "1.4 \u0421\u0430\u043c\u043e\u0441\u0442\u043e\u044f\u0442\u0435\u043b\u044c\u043d\u043e\u0435 \u0437\u0430\u0434\u0430\u043d\u0438\u0435")
+    numbered_list(doc, [
+        "\u041d\u0430\u0440\u0438\u0441\u0443\u0439\u0442\u0435 \u043e\u0442 \u0440\u0443\u043a\u0438 5 \u0444\u043e\u0440\u043c \u0438\u0437 \u0442\u0430\u0431\u043b\u0438\u0446\u044b.",
+        "\u041f\u043e\u0434\u043f\u0438\u0448\u0438\u0442\u0435 \u0444\u043e\u0440\u043c\u0443\u043b\u044b.",
+        "\u0421\u0432\u0435\u0440\u044c\u0442\u0435 \u0433\u0438\u043f\u043e\u0442\u0435\u0437\u0443 \u043f\u043e\u0441\u043b\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430 \u0441\u043a\u0440\u0438\u043f\u0442\u0430 \u0438\u0437 \u0433\u043b\u0430\u0432\u044b 3.",
+    ])
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter1_shapes.png",
+                           "\u0421\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u0435 \u0433\u0438\u043f\u043e\u0442\u0435\u0437\u044b \u0441\u0442\u0443\u0434\u0435\u043d\u0442\u0430 \u0438 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u0432 Blender.")
     doc.add_page_break()
 
 
 def build_chapter2(doc: Document) -> None:
-    h1(doc, "Глава 2. Blender и Python: базовые принципы")
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 2. \u041a\u0430\u043a Blender \u0441\u0442\u0440\u043e\u0438\u0442 3D \u0438\u0437 Python")
 
-    h2(doc, "2.1 Из чего состоит 3D-объект")
-    bullet(doc, "Vertex — точка в 3D.")
-    bullet(doc, "Edge — связь между вершинами.")
-    bullet(doc, "Face — грань между вершинами.")
-    body(
-        doc,
-        "Поверхность строится из вершин и граней: сначала рассчитываем координаты, "
-        "потом передаём их в mesh.from_pydata(...).",
-    )
+    goal_box(doc, "\u0426\u0435\u043b\u0438 \u0433\u043b\u0430\u0432\u044b", [
+        "\u041f\u043e\u043d\u044f\u0442\u044c \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0443 3D-\u043e\u0431\u044a\u0435\u043a\u0442\u0430 (\u0432\u0435\u0440\u0448\u0438\u043d\u044b, \u0440\u0451\u0431\u0440\u0430, \u0433\u0440\u0430\u043d\u0438).",
+        "\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u043f\u0435\u0440\u0432\u044b\u0439 Python-\u0441\u043a\u0440\u0438\u043f\u0442 \u0432 Blender.",
+        "\u041d\u0430\u0443\u0447\u0438\u0442\u044c\u0441\u044f \u043e\u0440\u0438\u0435\u043d\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c\u0441\u044f \u0432 workspace Scripting.",
+    ])
 
-    h2(doc, "2.2 Минимальный пример: куб из Python")
+    h2(doc, "2.1 \u0427\u0442\u043e \u0442\u0430\u043a\u043e\u0435 mesh?")
+    bullet(doc, "Vertex (\u0432\u0435\u0440\u0448\u0438\u043d\u0430) \u2014 \u0442\u043e\u0447\u043a\u0430 \u0441 \u043a\u043e\u043e\u0440\u0434\u0438\u043d\u0430\u0442\u0430\u043c\u0438 (x, y, z).")
+    bullet(doc, "Edge (\u0440\u0435\u0431\u0440\u043e) \u2014 \u043b\u0438\u043d\u0438\u044f \u043c\u0435\u0436\u0434\u0443 \u0432\u0435\u0440\u0448\u0438\u043d\u0430\u043c\u0438.")
+    bullet(doc, "Face (\u0433\u0440\u0430\u043d\u044c) \u2014 \u043f\u043e\u043b\u0438\u0433\u043e\u043d \u043c\u0435\u0436\u0434\u0443 \u0440\u0451\u0431\u0440\u0430\u043c\u0438.")
+    body(doc,
+         "\u0427\u0442\u043e\u0431\u044b \u043f\u043e\u0441\u0442\u0440\u043e\u0438\u0442\u044c \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c: \u0441\u043e\u0437\u0434\u0430\u0451\u043c \u0441\u0435\u0442\u043a\u0443 \u0442\u043e\u0447\u0435\u043a, \u0432\u044b\u0447\u0438\u0441\u043b\u044f\u0435\u043c z, "
+         "\u0441\u043e\u0435\u0434\u0438\u043d\u044f\u0435\u043c \u0432 \u0433\u0440\u0430\u043d\u0438 \u0438 \u043f\u0435\u0440\u0435\u0434\u0430\u0451\u043c \u0432 Blender \u0447\u0435\u0440\u0435\u0437 mesh.from_pydata(...).")
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter2_wireframe.png",
+                           "Blender \u0432 Edit Mode \u2014 wireframe \u0441\u0435\u0442\u043a\u0438 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438.")
+
+    h2(doc, "2.2 \u041c\u0438\u043d\u0438\u043c\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u0440\u0438\u043c\u0435\u0440: \u043a\u0443\u0431 \u0438\u0437 Python")
     cube_lines = [
         "import bpy",
         "",
@@ -509,419 +536,491 @@ def build_chapter2(doc: Document) -> None:
         "    (0, 1, 5, 4), (2, 3, 7, 6),",
         "    (0, 3, 7, 4), (1, 2, 6, 5),",
         "]",
+        "",
         "mesh = bpy.data.meshes.new(\"Cube\")",
         "mesh.from_pydata(vertices, [], faces)",
         "obj = bpy.data.objects.new(\"CubeObject\", mesh)",
         "bpy.context.collection.objects.link(obj)",
     ]
-    code_block(doc, cube_lines, caption="Минимальный учебный пример")
+    code_block(doc, cube_lines, caption="\u041c\u0438\u043d\u0438\u043c\u0430\u043b\u044c\u043d\u044b\u0439 \u0443\u0447\u0435\u0431\u043d\u044b\u0439 \u043f\u0440\u0438\u043c\u0435\u0440")
 
-    h2(doc, "2.3 Как запускать код в Blender")
-    numbered(doc, "Открыть Blender.")
-    numbered(doc, "Перейти в workspace Scripting.")
-    numbered(doc, "Нажать New, вставить код, нажать Run Script (Alt+P).")
-    numbered(doc, "Выделить объект и нажать Numpad . для фокусировки камеры.")
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\chapter2_scripting.png",
-        "Вкладка Scripting и кнопка Run Script.",
-    )
+    h2(doc, "2.3 \u0420\u0430\u0437\u0431\u043e\u0440 \u043f\u043e \u0441\u0442\u0440\u043e\u043a\u0430\u043c")
+    table = doc.add_table(rows=1, cols=2)
+    table.style = "Table Grid"
+    th = table.rows[0].cells
+    th[0].text = "\u0421\u0442\u0440\u043e\u043a\u0430"
+    th[1].text = "\u0421\u043c\u044b\u0441\u043b"
+    for c in th:
+        set_cell_bg(c, BG_TABLE_HEADER)
+        for p in c.paragraphs:
+            for r in p.runs:
+                r.bold = True
+    breakdown = [
+        ("bpy.data.meshes.new(...)", "\u0421\u043e\u0437\u0434\u0430\u0451\u043c \u043f\u0443\u0441\u0442\u043e\u0439 mesh \u0432 \u043f\u0430\u043c\u044f\u0442\u0438 Blender"),
+        ("mesh.from_pydata(...)", "\u0417\u0430\u043f\u043e\u043b\u043d\u044f\u0435\u043c \u0432\u0435\u0440\u0448\u0438\u043d\u0430\u043c\u0438 \u0438 \u0433\u0440\u0430\u043d\u044f\u043c\u0438"),
+        ("bpy.data.objects.new(...)", "\u0421\u043e\u0437\u0434\u0430\u0451\u043c \u043e\u0431\u044a\u0435\u043a\u0442-\u043a\u043e\u043d\u0442\u0435\u0439\u043d\u0435\u0440 \u0434\u043b\u044f mesh"),
+        ("collection.objects.link(obj)", "\u0414\u0435\u043b\u0430\u0435\u043c \u043e\u0431\u044a\u0435\u043a\u0442 \u0432\u0438\u0434\u0438\u043c\u044b\u043c \u0432 \u0441\u0446\u0435\u043d\u0435"),
+    ]
+    for code, meaning in breakdown:
+        cells = table.add_row().cells
+        cells[0].text = code
+        cells[1].text = meaning
 
-    h2(doc, "2.4 Самостоятельное задание")
-    numbered(doc, "Модифицируйте куб в вытянутый прямоугольный блок.")
-    numbered(doc, "Добавьте второй объект рядом.")
-    numbered(doc, "Объясните, какие строки отвечают за форму, а какие — за позицию.")
+    h2(doc, "2.4 \u041a\u0430\u043a \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0442\u044c \u043a\u043e\u0434 \u0432 Blender")
+    numbered_list(doc, [
+        "\u041e\u0442\u043a\u0440\u044b\u0442\u044c Blender.",
+        "\u041f\u0435\u0440\u0435\u0439\u0442\u0438 \u0432 workspace Scripting.",
+        "\u041d\u0430\u0436\u0430\u0442\u044c New, \u0432\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u043a\u043e\u0434, \u043d\u0430\u0436\u0430\u0442\u044c Run Script (Alt+P).",
+        "\u0412\u044b\u0434\u0435\u043b\u0438\u0442\u044c \u043e\u0431\u044a\u0435\u043a\u0442 \u0438 \u043d\u0430\u0436\u0430\u0442\u044c Numpad . \u0434\u043b\u044f \u0444\u043e\u043a\u0443\u0441\u0438\u0440\u043e\u0432\u043a\u0438.",
+    ])
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter2_scripting.png",
+                           "\u0412\u043a\u043b\u0430\u0434\u043a\u0430 Scripting \u0438 \u043a\u043d\u043e\u043f\u043a\u0430 Run Script.")
+
+    h2(doc, "2.5 \u0421\u0430\u043c\u043e\u0441\u0442\u043e\u044f\u0442\u0435\u043b\u044c\u043d\u043e\u0435 \u0437\u0430\u0434\u0430\u043d\u0438\u0435")
+    numbered_list(doc, [
+        "\u041c\u043e\u0434\u0438\u0444\u0438\u0446\u0438\u0440\u0443\u0439\u0442\u0435 \u043a\u0443\u0431 \u0432 \u0432\u044b\u0442\u044f\u043d\u0443\u0442\u044b\u0439 \u043f\u0440\u044f\u043c\u043e\u0443\u0433\u043e\u043b\u044c\u043d\u0438\u043a.",
+        "\u0414\u043e\u0431\u0430\u0432\u044c\u0442\u0435 \u0432\u0442\u043e\u0440\u043e\u0439 \u043e\u0431\u044a\u0435\u043a\u0442 \u0440\u044f\u0434\u043e\u043c.",
+        "\u041e\u0431\u044a\u044f\u0441\u043d\u0438\u0442\u0435, \u043a\u0430\u043a\u0438\u0435 \u0441\u0442\u0440\u043e\u043a\u0438 \u043e\u0442\u0432\u0435\u0447\u0430\u044e\u0442 \u0437\u0430 \u0444\u043e\u0440\u043c\u0443, \u0430 \u043a\u0430\u043a\u0438\u0435 \u2014 \u0437\u0430 \u043f\u043e\u0437\u0438\u0446\u0438\u044e.",
+    ])
     doc.add_page_break()
 
 
-def build_chapter3_intro(doc: Document) -> None:
-    h1(doc, "Глава 3. Практический модуль (3 акта)")
-    body(
-        doc,
-        "Практический модуль состоит из трёх автономных актов. Каждый акт включает "
-        "цель, идею, полный код, разбор по шагам и задания для ученика.",
-    )
-    numbered(doc, "Акт 1: из формулы строим поверхность.")
-    numbered(doc, "Акт 2: из матрицы строим 3D-лабиринт.")
-    numbered(doc, "Акт 3: BFS находит путь и визуализирует маршрут.")
-    note_box(
-        doc,
-        "Рекомендуемая тактика: каждый акт сначала запускать «как есть», затем "
-        "давать небольшую модификацию в парах.",
-        prefix="📌 Для преподавателя",
-    )
-    doc.add_page_break()
+def build_chapter3(doc: Document) -> None:
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 3. \u0421\u0442\u0440\u043e\u0438\u043c \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c")
 
+    goal_box(doc, "\u0427\u0435\u043c\u0443 \u043d\u0430\u0443\u0447\u0438\u043c\u0441\u044f", [
+        "\u0421\u0442\u0440\u043e\u0438\u0442\u044c 3D-\u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c \u0438\u0437 \u043c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u043e\u0439 \u0444\u043e\u0440\u043c\u0443\u043b\u044b.",
+        "\u041f\u043e\u043d\u0438\u043c\u0430\u0442\u044c \u0441\u0432\u044f\u0437\u044c \u0441\u0435\u0442\u043a\u0438 \u0442\u043e\u0447\u0435\u043a \u0438 mesh.",
+        "\u041f\u0440\u0438\u043c\u0435\u043d\u044f\u0442\u044c \u0446\u0432\u0435\u0442\u043e\u0432\u043e\u0439 \u0433\u0440\u0430\u0434\u0438\u0435\u043d\u0442 \u043f\u043e \u0432\u044b\u0441\u043e\u0442\u0435.",
+    ])
 
-def build_act1(doc: Document) -> None:
-    h1(doc, "Акт 1. Формула становится формой")
+    h2(doc, "3.1 \u0427\u0442\u043e \u043c\u044b \u0443\u0432\u0438\u0434\u0438\u043c")
+    body(doc,
+         "\u0421\u043a\u0440\u0438\u043f\u0442 \u0441\u0442\u0440\u043e\u0438\u0442 \u0432\u043e\u043b\u043d\u043e\u0432\u0443\u044e \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c \u043f\u043e \u0444\u043e\u0440\u043c\u0443\u043b\u0435 z = sin(x) \u00b7 cos(y) "
+         "\u0438 \u0440\u0430\u0441\u043a\u0440\u0430\u0448\u0438\u0432\u0430\u0435\u0442 \u0435\u0451 \u043f\u043e \u0432\u044b\u0441\u043e\u0442\u0435: \u043d\u0438\u0437\u043a\u0438\u0435 \u0442\u043e\u0447\u043a\u0438 \u0441\u0438\u043d\u0438\u0435, \u0432\u044b\u0441\u043e\u043a\u0438\u0435 \u2014 \u043a\u0440\u0430\u0441\u043d\u044b\u0435.")
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter3_surface.png",
+                           "\u0420\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442 \u0432 3D Viewport: \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c \u0446\u0435\u043b\u0438\u043a\u043e\u043c.")
 
-    h2(doc, "1.1 Что мы увидим")
-    body(
-        doc,
-        "Скрипт строит волновую поверхность по формуле z = sin(x) * cos(y). "
-        "Результат — рельефная сетка из вершин и граней с цветом по высоте.",
-    )
+    h2(doc, "3.2 \u041c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0430")
+    numbered_list(doc, [
+        "\u0411\u0435\u0440\u0451\u043c \u0441\u0435\u0442\u043a\u0443 \u0442\u043e\u0447\u0435\u043a (x, y) \u0432 \u043a\u0432\u0430\u0434\u0440\u0430\u0442\u0435 [\u22125, 5].",
+        "\u0414\u043b\u044f \u043a\u0430\u0436\u0434\u043e\u0439 \u0442\u043e\u0447\u043a\u0438 \u0441\u0447\u0438\u0442\u0430\u0435\u043c z = f(x, y).",
+        "\u041f\u0435\u0440\u0435\u0434\u0430\u0451\u043c \u0432\u0435\u0440\u0448\u0438\u043d\u044b \u0438 \u0433\u0440\u0430\u043d\u0438 \u0432 Blender.",
+        "\u041d\u043e\u0440\u043c\u0430\u043b\u0438\u0437\u0443\u0435\u043c z \u0438 \u043d\u0430\u0437\u043d\u0430\u0447\u0430\u0435\u043c \u0446\u0432\u0435\u0442.",
+    ])
 
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\act1_surface.png",
-        "Результат акта 1 в 3D Viewport: поверхность целиком.",
-    )
-
-    h2(doc, "1.2 Математика / идея")
-    numbered(doc, "Берём сетку точек (x, y) в квадрате [-5, 5].")
-    numbered(doc, "Для каждой точки считаем z = f(x, y).")
-    numbered(doc, "Передаём вершины и грани в Blender — получаем mesh.")
-    numbered(doc, "Нормализуем высоту z и используем её как цветовой градиент.")
-
-    h2(doc, "1.3 Код")
+    h2(doc, "3.3 \u041a\u043e\u0434")
     code_block(doc, read_code_lines(ACT1_CODE_PATH), caption="examples/standalone/act1_surface.py")
 
-    h2(doc, "1.4 Разбор по строкам")
-    numbered(doc, "import bpy, import math — доступ к Blender API и тригонометрии.")
-    numbered(doc, "N = 50 — плотность сетки.")
-    numbered(doc, "f(x, y) — математическая формула.")
-    numbered(doc, "xs — равномерный набор координат.")
-    numbered(doc, "verts — список вершин (x, y, z).")
-    numbered(doc, "faces — грани между соседними вершинами.")
-    numbered(doc, "mesh.from_pydata(...) — сборка геометрии.")
-    numbered(doc, "color_attributes.new(...) — создаём цветовой слой по вершинам.")
-    numbered(doc, "ShaderNodeAttribute + Principled BSDF — подключаем цвет в материал.")
-    numbered(doc, "objects.link(obj) — добавление объекта в сцену.")
+    h2(doc, "3.4 \u0420\u0430\u0437\u0431\u043e\u0440 \u043f\u043e \u0441\u0442\u0440\u043e\u043a\u0430\u043c")
+    numbered_list(doc, [
+        "import bpy, math \u2014 Blender API \u0438 \u0442\u0440\u0438\u0433\u043e\u043d\u043e\u043c\u0435\u0442\u0440\u0438\u044f.",
+        "N = 50 \u2014 \u043f\u043b\u043e\u0442\u043d\u043e\u0441\u0442\u044c \u0441\u0435\u0442\u043a\u0438 (50\u00d750 = 2500 \u0432\u0435\u0440\u0448\u0438\u043d).",
+        "f(x, y) \u2014 \u0444\u043e\u0440\u043c\u0443\u043b\u0430 \u0440\u0435\u043b\u044c\u0435\u0444\u0430. \u041c\u0435\u043d\u044f\u044f \u0435\u0451, \u043f\u043e\u043b\u0443\u0447\u0430\u0435\u043c \u0434\u0440\u0443\u0433\u0438\u0435 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438.",
+        "xs \u2014 \u0440\u0430\u0432\u043d\u043e\u043c\u0435\u0440\u043d\u044b\u0439 \u043d\u0430\u0431\u043e\u0440 \u043a\u043e\u043e\u0440\u0434\u0438\u043d\u0430\u0442 \u043e\u0442 \u22125 \u0434\u043e 5.",
+        "verts \u2014 \u0441\u043f\u0438\u0441\u043e\u043a \u0432\u0435\u0440\u0448\u0438\u043d (x, y, z).",
+        "faces \u2014 \u0447\u0435\u0442\u0432\u0451\u0440\u043a\u0438 \u0438\u043d\u0434\u0435\u043a\u0441\u043e\u0432 \u0434\u043b\u044f \u043a\u0432\u0430\u0434\u0440\u0430\u0442\u043d\u044b\u0445 \u0433\u0440\u0430\u043d\u0435\u0439.",
+        "mesh.from_pydata(...) \u2014 Blender \u0441\u043e\u0431\u0438\u0440\u0430\u0435\u0442 \u0433\u0435\u043e\u043c\u0435\u0442\u0440\u0438\u044e.",
+        "color_attributes.new(...) \u2014 \u0446\u0432\u0435\u0442\u043e\u0432\u043e\u0439 \u0441\u043b\u043e\u0439 \u043f\u043e \u0432\u0435\u0440\u0448\u0438\u043d\u0430\u043c.",
+        "\u0426\u0438\u043a\u043b: \u043d\u043e\u0440\u043c\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f \u0432\u044b\u0441\u043e\u0442\u044b \u0438 \u043d\u0430\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0433\u0440\u0430\u0434\u0438\u0435\u043d\u0442\u0430 (\u0441\u0438\u043d\u0438\u0439\u2192\u043a\u0440\u0430\u0441\u043d\u044b\u0439).",
+        "ShaderNodeAttribute + Principled BSDF \u2014 \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0435\u043d\u0438\u0435 \u0446\u0432\u0435\u0442\u0430 \u0432 \u043c\u0430\u0442\u0435\u0440\u0438\u0430\u043b.",
+    ])
 
-    note_box(
-        doc,
-        "В этой главе важно проговорить переход от «графика функции» к «поверхности»: "
-        "вторая переменная — это дополнительная координата, а не отдельная сложность.",
-        prefix="📌 Для преподавателя",
-    )
+    note_box(doc,
+             "\u0413\u043b\u0430\u0432\u043d\u0430\u044f \u0438\u0434\u0435\u044f \u2014 \u043c\u043e\u0441\u0442 \u043e\u0442 \u0448\u043a\u043e\u043b\u044c\u043d\u043e\u0433\u043e \u00ab\u0433\u0440\u0430\u0444\u0438\u043a\u0430 y = f(x)\u00bb \u043a \u00ab\u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438 z = f(x, y)\u00bb. "
+             "\u0410\u043d\u0430\u043b\u043e\u0433\u0438\u044f: \u043a\u0430\u0440\u0442\u0430 \u0440\u0435\u043b\u044c\u0435\u0444\u0430 \u2014 \u0448\u0438\u0440\u043e\u0442\u0430, \u0434\u043e\u043b\u0433\u043e\u0442\u0430, \u0432\u044b\u0441\u043e\u0442\u0430.",
+             prefix="\U0001f4cc \u0414\u043b\u044f \u043f\u0440\u0435\u043f\u043e\u0434\u0430\u0432\u0430\u0442\u0435\u043b\u044f")
 
-    h2(doc, "1.5 Как запустить")
-    numbered(doc, "Откройте Blender.")
-    numbered(doc, "Перейдите в workspace Scripting.")
-    numbered(doc, "Нажмите New и вставьте код акта.")
-    numbered(doc, "Нажмите Run Script (Alt+P).")
-    numbered(doc, "Выделите объект и нажмите Numpad . чтобы центрировать вид.")
+    h2(doc, "3.5 \u041a\u0430\u043a \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c")
+    numbered_list(doc, [
+        "\u041e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 Blender \u2192 Scripting.",
+        "\u0412\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u043a\u043e\u0434, \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Run Script (Alt+P).",
+        "\u0412\u044b\u0434\u0435\u043b\u0438\u0442\u0435 \u043e\u0431\u044a\u0435\u043a\u0442, \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Numpad . \u0434\u043b\u044f \u0446\u0435\u043d\u0442\u0440\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044f.",
+    ])
 
-    h2(doc, "1.6 Задания для ученика")
-    numbered(doc, "Замените формулу на x*x + y*y.")
-    numbered(doc, "Замените формулу на x*x - y*y.")
-    numbered(doc, "Увеличьте N до 100 и сравните скорость/качество.")
-    numbered(doc, "Придумайте собственную формулу и объясните форму поверхности.")
-
-    doc.add_page_break()
-
-
-def build_act2(doc: Document) -> None:
-    h1(doc, "Акт 2. Лабиринт как мир из кубиков")
-
-    h2(doc, "2.1 Что мы увидим")
-    body(
-        doc,
-        "Мы возьмём таблицу из нулей и единиц и превратим её в 3D-лабиринт. "
-        "1 станет стеной (куб), 0 — проходом.",
-    )
-
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\act2_labyrinth.png",
-        "Результат акта 2: лабиринт из кубиков (вид сверху и под углом).",
-    )
-
-    h2(doc, "2.2 Математика / идея")
-    bullet(doc, "Вход: матрица значений.")
-    bullet(doc, "Правило: 1 -> куб, 0 -> пусто.")
-    bullet(doc, "Выход: готовая сцена Blender.")
-
-    h2(doc, "2.3 Код")
-    code_block(doc, read_code_lines(ACT2_CODE_PATH), caption="examples/standalone/act2_labyrinth.py")
-
-    h2(doc, "2.4 Разбор по строкам")
-    numbered(doc, "maze — исходные данные лабиринта.")
-    numbered(doc, "rows, cols — размеры сетки.")
-    numbered(doc, "primitive_plane_add(...) — пол под всей сценой.")
-    numbered(doc, "Два цикла обходят каждую ячейку.")
-    numbered(doc, "При cell == 1 ставится куб-стена.")
-
-    note_box(
-        doc,
-        "Это хороший мост к теме структур данных: одна и та же матрица может быть "
-        "картой, уровнем игры или планом помещения.",
-        prefix="📌 Для преподавателя",
-    )
-
-    h2(doc, "2.5 Как запустить")
-    numbered(doc, "Откройте Blender и перейдите в Scripting.")
-    numbered(doc, "Вставьте код акта 2 в новый скрипт.")
-    numbered(doc, "Нажмите Run Script (Alt+P).")
-    numbered(doc, "Вращайте сцену и анализируйте проходы/стены.")
-
-    h2(doc, "2.6 Задания для ученика")
-    numbered(doc, "Измените матрицу и сделайте свой лабиринт.")
-    numbered(doc, "Поставьте size=0.9 у кубов и посмотрите на зазоры.")
-    numbered(doc, "Увеличьте размер лабиринта до 15x15 или 21x21.")
-    numbered(doc, "Добавьте второй тип стены с другой высотой.")
-
-    doc.add_page_break()
-
-
-def build_act3(doc: Document) -> None:
-    h1(doc, "Акт 3. Компьютер ищет выход (BFS)")
-
-    h2(doc, "3.1 Что мы увидим")
-    body(
-        doc,
-        "На том же лабиринте компьютер построит маршрут от старта к финишу. "
-        "Путь будет показан цепочкой сфер поверх коридоров.",
-    )
-
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\act3_bfs_path.png",
-        "Результат акта 3: лабиринт и найденный маршрут.",
-    )
-
-    h2(doc, "3.2 Математика / идея")
-    numbered(doc, "Из старта расходится «волна» по соседним клеткам.")
-    numbered(doc, "Первая волна, достигшая финиша, даёт кратчайший путь.")
-    numbered(doc, "Словарь came_from хранит, из какой клетки мы пришли.")
-
-    h2(doc, "3.3 Код")
-    code_block(doc, read_code_lines(ACT3_CODE_PATH), caption="examples/standalone/act3_pathfinding.py")
-
-    h2(doc, "3.4 Разбор по строкам")
-    numbered(doc, "deque используется как очередь для BFS.")
-    numbered(doc, "came_from хранит дерево обхода.")
-    numbered(doc, "Проверяются 4 соседа: вверх/вниз/влево/вправо.")
-    numbered(doc, "Движение разрешено только по проходам (0).")
-    numbered(doc, "Путь восстанавливается от goal к start.")
-    numbered(doc, "В Blender рисуются стены и точки маршрута.")
-
-    note_box(
-        doc,
-        "На невзвешенной сетке BFS уже даёт кратчайший путь. "
-        "A* можно дать как следующий шаг для ускорения на больших картах.",
-        prefix="📌 Для преподавателя",
-    )
-
-    h2(doc, "3.5 Как запустить")
-    numbered(doc, "Откройте Blender и перейдите в Scripting.")
-    numbered(doc, "Вставьте код акта 3 в новый скрипт.")
-    numbered(doc, "Нажмите Run Script (Alt+P).")
-    numbered(doc, "Проверьте, что сферы образуют непрерывный путь по проходам.")
-
-    h2(doc, "3.6 Задания для ученика")
-    numbered(doc, "Поменяйте start и goal.")
-    numbered(doc, "Измерьте len(path) для разных пар точек.")
-    numbered(doc, "Выведите len(came_from) и оцените ширину поиска.")
-    numbered(doc, "Продвинутый шаг: замените BFS на A* с манхэттенской эвристикой.")
-
+    h2(doc, "3.6 \u0417\u0430\u0434\u0430\u043d\u0438\u044f")
+    numbered_list(doc, [
+        "\u0417\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0444\u043e\u0440\u043c\u0443\u043b\u0443 \u043d\u0430 x*x + y*y (\u043f\u0430\u0440\u0430\u0431\u043e\u043b\u043e\u0438\u0434).",
+        "\u0417\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u043d\u0430 x*x - y*y (\u0441\u0435\u0434\u043b\u043e).",
+        "\u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 math.exp(-(x*x + y*y) / 3) (\u0433\u0430\u0443\u0441\u0441\u043e\u0432 \u043a\u0443\u043f\u043e\u043b).",
+        "\u0423\u0432\u0435\u043b\u0438\u0447\u044c\u0442\u0435 N \u0434\u043e 100 \u0438 200 \u2014 \u0447\u0442\u043e \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u043e\u0441\u044c?",
+        "\u041f\u0440\u0438\u0434\u0443\u043c\u0430\u0439\u0442\u0435 \u0441\u0432\u043e\u044e \u0444\u043e\u0440\u043c\u0443\u043b\u0443 \u0438 \u043e\u0431\u044a\u044f\u0441\u043d\u0438\u0442\u0435 \u0444\u043e\u0440\u043c\u0443.",
+    ])
     doc.add_page_break()
 
 
 def build_chapter4(doc: Document) -> None:
-    h1(doc, "Глава 4. Методические комментарии для преподавателя")
-    h2(doc, "4.1 Рекомендуемый темп")
-    numbered(doc, "Час 1: мотивация и математическая база.")
-    numbered(doc, "Час 2: Blender Scripting и базовый mesh.")
-    numbered(doc, "Час 3: Акт 1 + разбор.")
-    numbered(doc, "Час 4: Акт 2 + практика.")
-    numbered(doc, "Час 5: Акт 3 + обсуждение BFS.")
-    numbered(doc, "Часы 6–8: самостоятельная работа и защита.")
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 4. \u0421\u0442\u0440\u043e\u0438\u043c \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442")
 
-    h2(doc, "4.2 Что важно проговаривать")
-    bullet(doc, "Связь между формулой и геометрией.")
-    bullet(doc, "Переход «данные -> сцена».")
-    bullet(doc, "Почему BFS гарантирует кратчайший путь на невзвешенной сетке.")
-    bullet(doc, "Как переносить подход в новые задачи.")
+    goal_box(doc, "\u0427\u0435\u043c\u0443 \u043d\u0430\u0443\u0447\u0438\u043c\u0441\u044f", [
+        "\u041f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0442\u044c \u0442\u0430\u0431\u043b\u0438\u0446\u0443 \u0434\u0430\u043d\u043d\u044b\u0445 \u0432 3D-\u0441\u0446\u0435\u043d\u0443.",
+        "\u041f\u043e\u043d\u0438\u043c\u0430\u0442\u044c \u0441\u0432\u044f\u0437\u044c \u00ab\u043c\u0430\u0442\u0440\u0438\u0446\u0430 \u2192 \u0433\u0435\u043e\u043c\u0435\u0442\u0440\u0438\u044f\u00bb.",
+        "\u0420\u0430\u0431\u043e\u0442\u0430\u0442\u044c \u0441 primitive_cube_add \u0438 primitive_plane_add.",
+    ])
 
-    h2(doc, "4.3 Точки затруднений")
-    numbered(doc, "Путаница между (row, col) и (x, y).")
-    numbered(doc, "Непонимание, зачем нужны и вершины, и грани.")
-    numbered(doc, "Сложность восстановления пути через came_from.")
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\chapter4_teacher_notes.png",
-        "Схема ручного BFS на мини-лабиринте (для объяснения в классе).",
-    )
+    h2(doc, "4.1 \u0427\u0442\u043e \u043c\u044b \u0443\u0432\u0438\u0434\u0438\u043c")
+    body(doc,
+         "\u041c\u0430\u0442\u0440\u0438\u0446\u0430 \u0438\u0437 \u043d\u0443\u043b\u0435\u0439 \u0438 \u0435\u0434\u0438\u043d\u0438\u0446 \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u0441\u044f \u0432 3D-\u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442: "
+         "\u0435\u0434\u0438\u043d\u0438\u0446\u0430 \u2014 \u0441\u0442\u0435\u043d\u0430 (\u043a\u0443\u0431), \u043d\u043e\u043b\u044c \u2014 \u043f\u0440\u043e\u0445\u043e\u0434. \u041f\u043e\u0434 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u043e\u043c \u2014 \u043f\u043e\u043b.")
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter4_labyrinth.png",
+                           "\u041b\u0430\u0431\u0438\u0440\u0438\u043d\u0442 \u0438\u0437 \u043a\u0443\u0431\u0438\u043a\u043e\u0432 (\u0441\u0432\u0435\u0440\u0445\u0443 \u0438 \u043f\u043e\u0434 \u0443\u0433\u043b\u043e\u043c).")
+
+    h2(doc, "4.2 \u0418\u0434\u0435\u044f")
+    body(doc,
+         "\u041b\u0430\u0431\u0438\u0440\u0438\u043d\u0442 \u2014 \u0434\u0438\u0441\u043a\u0440\u0435\u0442\u043d\u0430\u044f \u043c\u043e\u0434\u0435\u043b\u044c \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430. \u041a\u0430\u0436\u0434\u0430\u044f \u043a\u043b\u0435\u0442\u043a\u0430 \u2014 "
+         "\u043f\u0440\u043e\u0445\u043e\u0434\u0438\u043c\u0430 \u0438\u043b\u0438 \u043d\u0435\u0442. \u0422\u0430\u043a\u043e\u0439 \u043f\u043e\u0434\u0445\u043e\u0434 \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f \u0432 \u0440\u043e\u0431\u043e\u0442\u043e\u0442\u0435\u0445\u043d\u0438\u043a\u0435, "
+         "\u0438\u0433\u0440\u043e\u0432\u044b\u0445 \u0418\u0418, \u0430\u0440\u0445\u0438\u0442\u0435\u043a\u0442\u0443\u0440\u043d\u043e\u043c \u043f\u043b\u0430\u043d\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0438.")
+    bullet(doc, "\u0412\u0445\u043e\u0434: \u043c\u0430\u0442\u0440\u0438\u0446\u0430 11\u00d711.")
+    bullet(doc, "\u041f\u0440\u0430\u0432\u0438\u043b\u043e: 1 \u2192 \u043a\u0443\u0431, 0 \u2192 \u043f\u0443\u0441\u0442\u043e.")
+    bullet(doc, "\u0412\u044b\u0445\u043e\u0434: 3D-\u0441\u0446\u0435\u043d\u0430 \u0432 Blender.")
+
+    h2(doc, "4.3 \u041a\u043e\u0434")
+    code_block(doc, read_code_lines(ACT2_CODE_PATH), caption="examples/standalone/act2_labyrinth.py")
+
+    h2(doc, "4.4 \u0420\u0430\u0437\u0431\u043e\u0440 \u043f\u043e \u0441\u0442\u0440\u043e\u043a\u0430\u043c")
+    numbered_list(doc, [
+        "maze \u2014 \u043c\u0430\u0442\u0440\u0438\u0446\u0430 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u0430 11\u00d711. 1 = \u0441\u0442\u0435\u043d\u0430, 0 = \u043a\u043e\u0440\u0438\u0434\u043e\u0440.",
+        "rows, cols \u2014 \u0440\u0430\u0437\u043c\u0435\u0440\u044b \u0441\u0435\u0442\u043a\u0438.",
+        "primitive_plane_add(...) \u2014 \u043f\u043e\u043b \u043f\u043e\u0434 \u0432\u0441\u0435\u043c \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u043e\u043c.",
+        "\u0414\u0432\u043e\u0439\u043d\u043e\u0439 \u0446\u0438\u043a\u043b \u043e\u0431\u0445\u043e\u0434\u0438\u0442 \u043a\u0430\u0436\u0434\u0443\u044e \u044f\u0447\u0435\u0439\u043a\u0443.",
+        "primitive_cube_add(size=1, location=(c, r, 0.5)) \u2014 \u043a\u0443\u0431-\u0441\u0442\u0435\u043d\u0430. z=0.5 \u0447\u0442\u043e\u0431\u044b \u043d\u0438\u0437 \u043b\u0435\u0436\u0430\u043b \u043d\u0430 \u043f\u043e\u043b\u0443.",
+    ])
+
+    note_box(doc,
+             "\u0413\u043b\u0430\u0432\u043d\u0430\u044f \u0438\u0434\u0435\u044f: \u00ab\u043b\u044e\u0431\u044b\u0435 \u0434\u0430\u043d\u043d\u044b\u0435 \u2192 3D-\u0441\u0446\u0435\u043d\u0430\u00bb. \u041c\u0430\u0442\u0440\u0438\u0446\u0430 \u043c\u043e\u0436\u0435\u0442 \u0431\u044b\u0442\u044c "
+             "\u043a\u0430\u0440\u0442\u043e\u0439, \u043f\u043b\u0430\u043d\u043e\u043c \u0437\u0434\u0430\u043d\u0438\u044f, \u043f\u0438\u043a\u0441\u0435\u043b\u044c\u043d\u043e\u0439 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u043e\u0439. "
+             "\u0425\u043e\u0440\u043e\u0448\u0438\u0439 \u043f\u0440\u0438\u0451\u043c: \u043f\u043e\u043f\u0440\u043e\u0441\u0438\u0442\u044c \u0441\u0442\u0443\u0434\u0435\u043d\u0442\u043e\u0432 \u043f\u043e\u043c\u0435\u043d\u044f\u0442\u044c 3\u20135 \u043a\u043b\u0435\u0442\u043e\u043a \u0438 \u043f\u0440\u0435\u0434\u0441\u043a\u0430\u0437\u0430\u0442\u044c \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442.",
+             prefix="\U0001f4cc \u0414\u043b\u044f \u043f\u0440\u0435\u043f\u043e\u0434\u0430\u0432\u0430\u0442\u0435\u043b\u044f")
+
+    h2(doc, "4.5 \u041a\u0430\u043a \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c")
+    numbered_list(doc, [
+        "\u041e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 Blender \u2192 Scripting.",
+        "\u0412\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u043a\u043e\u0434, \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Run Script.",
+        "\u041f\u043e\u0432\u043e\u0440\u0430\u0447\u0438\u0432\u0430\u0439\u0442\u0435 \u0441\u0446\u0435\u043d\u0443 \u0441\u0440\u0435\u0434\u043d\u0435\u0439 \u043a\u043d\u043e\u043f\u043a\u043e\u0439 \u043c\u044b\u0448\u0438.",
+    ])
+
+    h2(doc, "4.6 \u0417\u0430\u0434\u0430\u043d\u0438\u044f")
+    numbered_list(doc, [
+        "\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u0435 \u043c\u0430\u0442\u0440\u0438\u0446\u0443 \u2014 \u043d\u0430\u0440\u0438\u0441\u0443\u0439\u0442\u0435 \u0441\u0432\u043e\u0439 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442 \u043d\u0430 \u0431\u0443\u043c\u0430\u0433\u0435 \u0438 \u043f\u0435\u0440\u0435\u043d\u0435\u0441\u0438\u0442\u0435 \u0432 \u043a\u043e\u0434.",
+        "\u041f\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 size=0.9 \u0443 \u043a\u0443\u0431\u043e\u0432 \u2014 \u043f\u043e\u044f\u0432\u044f\u0442\u0441\u044f \u0437\u0430\u0437\u043e\u0440\u044b.",
+        "\u0423\u0432\u0435\u043b\u0438\u0447\u044c\u0442\u0435 \u0440\u0430\u0437\u043c\u0435\u0440 \u0434\u043e 15\u00d715 \u0438\u043b\u0438 21\u00d721.",
+        "\u0414\u043e\u0431\u0430\u0432\u044c\u0442\u0435 \u0432\u0442\u043e\u0440\u043e\u0439 \u0442\u0438\u043f \u0441\u0442\u0435\u043d \u0441 \u0434\u0440\u0443\u0433\u043e\u0439 \u0432\u044b\u0441\u043e\u0442\u043e\u0439.",
+    ])
     doc.add_page_break()
 
 
 def build_chapter5(doc: Document) -> None:
-    h1(doc, "Глава 5. Самостоятельная работа студента")
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 5. \u041f\u043e\u0438\u0441\u043a \u043f\u0443\u0442\u0438 \u2014 BFS")
 
-    h2(doc, "5.1 Формат мини-проекта")
-    numbered(doc, "Выбрать одну из поверхностей и модифицировать код.")
-    numbered(doc, "Провести 2–3 эксперимента с параметрами.")
-    numbered(doc, "Подготовить краткий отчёт со скриншотами и выводами.")
+    goal_box(doc, "\u0427\u0435\u043c\u0443 \u043d\u0430\u0443\u0447\u0438\u043c\u0441\u044f", [
+        "\u041f\u043e\u043d\u0438\u043c\u0430\u0442\u044c \u0430\u043b\u0433\u043e\u0440\u0438\u0442\u043c BFS (\u043f\u043e\u0438\u0441\u043a \u0432 \u0448\u0438\u0440\u0438\u043d\u0443).",
+        "\u0412\u043e\u0441\u0441\u0442\u0430\u043d\u0430\u0432\u043b\u0438\u0432\u0430\u0442\u044c \u043a\u0440\u0430\u0442\u0447\u0430\u0439\u0448\u0438\u0439 \u043f\u0443\u0442\u044c \u0447\u0435\u0440\u0435\u0437 came_from.",
+        "\u0412\u0438\u0437\u0443\u0430\u043b\u0438\u0437\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u0432 Blender.",
+    ])
 
-    h2(doc, "5.2 Задания по уровням")
-    h3(doc, "Уровень 1 (обязательный)")
-    numbered(doc, "Изменить формулу в акте 1.")
-    numbered(doc, "Изменить карту в акте 2.")
-    numbered(doc, "Изменить start/goal в акте 3.")
+    h2(doc, "5.1 \u0427\u0442\u043e \u043c\u044b \u0443\u0432\u0438\u0434\u0438\u043c")
+    body(doc,
+         "\u041d\u0430 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u0435 \u0438\u0437 \u0433\u043b\u0430\u0432\u044b 4 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440 \u043d\u0430\u0439\u0434\u0451\u0442 \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u043e\u0442 \u0441\u0442\u0430\u0440\u0442\u0430 \u043a \u0444\u0438\u043d\u0438\u0448\u0443. "
+         "\u041f\u0443\u0442\u044c \u043f\u043e\u043a\u0430\u0437\u0430\u043d \u0446\u0435\u043f\u043e\u0447\u043a\u043e\u0439 \u0441\u0444\u0435\u0440, \u043f\u0430\u0440\u044f\u0449\u0438\u0445 \u043d\u0430\u0434 \u043a\u043e\u0440\u0438\u0434\u043e\u0440\u0430\u043c\u0438.")
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter5_bfs_path.png",
+                           "\u041b\u0430\u0431\u0438\u0440\u0438\u043d\u0442 \u0441 \u043d\u0430\u0439\u0434\u0435\u043d\u043d\u044b\u043c \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u043c.")
 
-    h3(doc, "Уровень 2 (средний)")
-    numbered(doc, "Добавить параметр и сравнить результаты.")
-    numbered(doc, "Сделать маршрут визуально более читаемым.")
-    numbered(doc, "Сравнить два сценария по длине пути.")
+    h2(doc, "5.2 \u0427\u0442\u043e \u0442\u0430\u043a\u043e\u0435 BFS")
+    body(doc,
+         "BFS (Breadth-First Search) \u2014 \u043f\u043e\u0438\u0441\u043a \u0432 \u0448\u0438\u0440\u0438\u043d\u0443. \u042d\u0442\u043e \u00ab\u0432\u043e\u043b\u043d\u0430\u00bb \u043f\u043e \u0433\u0440\u0430\u0444\u0443: "
+         "\u0441\u043d\u0430\u0447\u0430\u043b\u0430 \u0432\u0441\u0435 \u0441\u043e\u0441\u0435\u0434\u0438 \u043d\u0430 \u0440\u0430\u0441\u0441\u0442\u043e\u044f\u043d\u0438\u0438 1, \u043f\u043e\u0442\u043e\u043c 2, \u043f\u043e\u0442\u043e\u043c 3\u2026")
+    numbered_list(doc, [
+        "\u0421\u0442\u0430\u0440\u0442\u043e\u0432\u0430\u044f \u043a\u043b\u0435\u0442\u043a\u0430 \u043a\u043b\u0430\u0434\u0451\u0442\u0441\u044f \u0432 \u043e\u0447\u0435\u0440\u0435\u0434\u044c.",
+        "\u041f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u043c 4 \u0441\u043e\u0441\u0435\u0434\u0430 (\u0432\u0432\u0435\u0440\u0445/\u0432\u043d\u0438\u0437/\u0432\u043b\u0435\u0432\u043e/\u0432\u043f\u0440\u0430\u0432\u043e).",
+        "\u041a\u0430\u0436\u0434\u043e\u0433\u043e \u043d\u0435\u043f\u043e\u0441\u0435\u0449\u0451\u043d\u043d\u043e\u0433\u043e \u0441\u043e\u0441\u0435\u0434\u0430-\u043a\u043e\u0440\u0438\u0434\u043e\u0440\u0430 \u0434\u043e\u0431\u0430\u0432\u043b\u044f\u0435\u043c \u0432 \u043e\u0447\u0435\u0440\u0435\u0434\u044c \u0438 \u0437\u0430\u043f\u043e\u043c\u0438\u043d\u0430\u0435\u043c, \u043e\u0442\u043a\u0443\u0434\u0430 \u043f\u0440\u0438\u0448\u043b\u0438.",
+        "\u041a\u043e\u0433\u0434\u0430 \u0432\u043e\u043b\u043d\u0430 \u0434\u043e\u0441\u0442\u0438\u0433\u043b\u0430 \u0444\u0438\u043d\u0438\u0448\u0430 \u2014 \u0440\u0430\u0437\u043c\u0430\u0442\u044b\u0432\u0430\u0435\u043c \u043f\u0443\u0442\u044c \u043d\u0430\u0437\u0430\u0434.",
+    ])
+    body(doc,
+         "\u041f\u043e\u0447\u0435\u043c\u0443 BFS \u0434\u0430\u0451\u0442 \u043a\u0440\u0430\u0442\u0447\u0430\u0439\u0448\u0438\u0439 \u043f\u0443\u0442\u044c? \u0412\u043e\u043b\u043d\u0430 \u0438\u0434\u0451\u0442 \u0441\u043b\u043e\u044f\u043c\u0438 \u043f\u043e \u0440\u0430\u0441\u0441\u0442\u043e\u044f\u043d\u0438\u044e \u2014 "
+         "\u043f\u0435\u0440\u0432\u043e\u0435 \u043a\u0430\u0441\u0430\u043d\u0438\u0435 \u0444\u0438\u043d\u0438\u0448\u0430 = \u043c\u0438\u043d\u0438\u043c\u0443\u043c \u0448\u0430\u0433\u043e\u0432.",
+         bold_parts=["\u043f\u0435\u0440\u0432\u043e\u0435 \u043a\u0430\u0441\u0430\u043d\u0438\u0435 \u0444\u0438\u043d\u0438\u0448\u0430 = \u043c\u0438\u043d\u0438\u043c\u0443\u043c \u0448\u0430\u0433\u043e\u0432"])
 
-    h3(doc, "Уровень 3 (продвинутый)")
-    numbered(doc, "Реализовать A* и сравнить с BFS.")
-    numbered(doc, "Предложить собственный показатель сложности лабиринта.")
-    numbered(doc, "Добавить статистику в консольный вывод.")
-    numbered(doc, "Ввести маркеры *S (start) и *G (goal) и искать кратчайшую связь между ними.")
+    h2(doc, "5.3 \u041a\u043e\u0434")
+    code_block(doc, read_code_lines(ACT3_CODE_PATH), caption="examples/standalone/act3_pathfinding.py")
 
-    h2(doc, "5.3 Что должно быть в отчёте")
-    numbered(doc, "Цель.")
-    numbered(doc, "Что изменено в коде.")
-    numbered(doc, "Скриншоты «до/после».")
-    numbered(doc, "Короткие выводы.")
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\chapter5_report_example.png",
-        "Место для примера страницы студенческого отчёта.",
-    )
+    h2(doc, "5.4 \u0420\u0430\u0437\u0431\u043e\u0440 \u043f\u043e \u0441\u0442\u0440\u043e\u043a\u0430\u043c")
+    numbered_list(doc, [
+        "from collections import deque \u2014 \u0434\u0432\u0443\u0441\u0442\u043e\u0440\u043e\u043d\u043d\u044f\u044f \u043e\u0447\u0435\u0440\u0435\u0434\u044c \u0434\u043b\u044f BFS.",
+        "maze \u2014 \u0442\u0430 \u0436\u0435 \u043c\u0430\u0442\u0440\u0438\u0446\u0430 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u0430.",
+        "start, goal \u2014 \u043d\u0430\u0447\u0430\u043b\u043e \u0438 \u043a\u043e\u043d\u0435\u0446 (\u0441\u0442\u0440\u043e\u043a\u0430, \u0441\u0442\u043e\u043b\u0431\u0435\u0446).",
+        "deque([src]) \u2014 \u043e\u0447\u0435\u0440\u0435\u0434\u044c \u043d\u0430\u0447\u0438\u043d\u0430\u0435\u0442\u0441\u044f \u0441\u043e \u0441\u0442\u0430\u0440\u0442\u0430.",
+        "came_from = {src: None} \u2014 \u043e\u0442\u043a\u0443\u0434\u0430 \u043f\u0440\u0438\u0448\u043b\u0438. \u0423 \u0441\u0442\u0430\u0440\u0442\u0430 \u2014 \u043d\u0438\u043e\u0442\u043a\u0443\u0434\u0430.",
+        "queue.popleft() \u2014 FIFO: \u043f\u0435\u0440\u0432\u044b\u0439 \u043f\u0440\u0438\u0448\u0451\u043b, \u043f\u0435\u0440\u0432\u044b\u0439 \u0432\u044b\u0448\u0435\u043b.",
+        "\u0427\u0435\u0442\u044b\u0440\u0435 \u043d\u0430\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u044f: \u0432\u0432\u0435\u0440\u0445, \u0432\u043d\u0438\u0437, \u0432\u043b\u0435\u0432\u043e, \u0432\u043f\u0440\u0430\u0432\u043e.",
+        "grid[nr][nc] == 0 \u2014 \u0434\u0432\u0438\u0436\u0435\u043d\u0438\u0435 \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u043e \u043f\u0440\u043e\u0445\u043e\u0434\u0430\u043c.",
+        "\u0412\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u0435: \u043e\u0442 goal \u043a start \u043f\u043e came_from, \u0437\u0430\u0442\u0435\u043c \u0440\u0430\u0437\u0432\u043e\u0440\u043e\u0442.",
+        "\u0421\u0442\u0435\u043d\u044b \u2014 \u043a\u0443\u0431\u044b, \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u2014 \u0441\u0444\u0435\u0440\u044b \u043d\u0430 \u0432\u044b\u0441\u043e\u0442\u0435 z=1.2.",
+    ])
+
+    note_box(doc,
+             "\u041f\u043e\u043b\u0435\u0437\u043d\u044b\u0439 \u0432\u043e\u043f\u0440\u043e\u0441 \u0434\u043b\u044f \u043a\u043b\u0430\u0441\u0441\u0430: \u00ab\u041f\u043e\u0447\u0435\u043c\u0443 BFS \u0433\u0430\u0440\u0430\u043d\u0442\u0438\u0440\u0443\u0435\u0442 \u043a\u0440\u0430\u0442\u0447\u0430\u0439\u0448\u0438\u0439 \u043f\u0443\u0442\u044c?\u00bb "
+             "\u0414\u043b\u044f \u0441\u0438\u043b\u044c\u043d\u043e\u0433\u043e \u043a\u043b\u0430\u0441\u0441\u0430: \u00ab\u0427\u0442\u043e \u0435\u0441\u043b\u0438 \u0448\u0430\u0433\u0438 \u0441\u0442\u043e\u044f\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443?\u00bb \u2192 BFS \u043d\u0435 \u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442, \u043d\u0443\u0436\u0435\u043d Dijkstra.",
+             prefix="\U0001f4cc \u0414\u043b\u044f \u043f\u0440\u0435\u043f\u043e\u0434\u0430\u0432\u0430\u0442\u0435\u043b\u044f")
+
+    h2(doc, "5.5 \u041a\u0430\u043a \u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c")
+    numbered_list(doc, [
+        "\u041e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 Blender \u2192 Scripting.",
+        "\u0412\u0441\u0442\u0430\u0432\u044c\u0442\u0435 \u043a\u043e\u0434, \u043d\u0430\u0436\u043c\u0438\u0442\u0435 Run Script.",
+        "\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435: \u0441\u0444\u0435\u0440\u044b \u043e\u0431\u0440\u0430\u0437\u0443\u044e\u0442 \u043f\u0443\u0442\u044c, \u043d\u0435 \u043f\u0440\u043e\u0445\u043e\u0434\u044f\u0449\u0438\u0439 \u0441\u043a\u0432\u043e\u0437\u044c \u0441\u0442\u0435\u043d\u044b.",
+    ])
+
+    h2(doc, "5.6 \u0417\u0430\u0434\u0430\u043d\u0438\u044f")
+    numbered_list(doc, [
+        "\u041f\u043e\u043c\u0435\u043d\u044f\u0439\u0442\u0435 start \u0438 goal \u043c\u0435\u0441\u0442\u0430\u043c\u0438.",
+        "\u041f\u043e\u0441\u0442\u0430\u0432\u044c\u0442\u0435 goal = (5, 5) \u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043c\u0430\u0440\u0448\u0440\u0443\u0442.",
+        "\u0412\u044b\u0432\u0435\u0434\u0438\u0442\u0435 \u0432 \u043a\u043e\u043d\u0441\u043e\u043b\u044c len(path) \u0438 len(came_from).",
+        "\u041f\u0440\u043e\u0434\u0432\u0438\u043d\u0443\u0442\u044b\u0439: \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 BFS \u043d\u0430 A* \u0441 \u044d\u0432\u0440\u0438\u0441\u0442\u0438\u043a\u043e\u0439 abs(r-gr) + abs(c-gc).",
+    ])
     doc.add_page_break()
 
 
 def build_chapter6(doc: Document) -> None:
-    h1(doc, "Глава 6. Контроль и оценивание")
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 6. \u0421\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 \u043f\u0440\u043e\u0435\u043a\u0442\u0430")
 
-    h2(doc, "6.1 Рубрика оценки")
+    h2(doc, "6.1 \u0417\u0430\u0447\u0435\u043c \u043d\u0443\u0436\u043d\u0430 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0430")
+    body(doc,
+         "\u0421\u043a\u0440\u0438\u043f\u0442\u044b \u0438\u0437 \u0433\u043b\u0430\u0432 3\u20135 \u2014 \u0430\u0432\u0442\u043e\u043d\u043e\u043c\u043d\u044b\u0435 \u0443\u0447\u0435\u0431\u043d\u044b\u0435 \u043f\u0440\u0438\u043c\u0435\u0440\u044b. "
+         "\u0412 \u0440\u0435\u0430\u043b\u044c\u043d\u043e\u043c \u043f\u0440\u043e\u0435\u043a\u0442\u0435 \u0444\u043e\u0440\u043c\u0443\u043b\u044b, \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b \u0438 \u0430\u043b\u0433\u043e\u0440\u0438\u0442\u043c\u044b \u0432\u044b\u043d\u0435\u0441\u0435\u043d\u044b \u0432 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u0435 \u043c\u043e\u0434\u0443\u043b\u0438, "
+         "\u0447\u0442\u043e\u0431\u044b \u043d\u0435 \u0434\u0443\u0431\u043b\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043a\u043e\u0434.")
+
+    h2(doc, "6.2 function_library.py \u2014 \u044f\u0434\u0440\u043e \u0444\u043e\u0440\u043c\u0443\u043b")
+    bullet(doc, "FUNCTION_REGISTRY \u2014 \u0441\u043b\u043e\u0432\u0430\u0440\u044c, \u0433\u0434\u0435 \u043a\u0430\u0436\u0434\u043e\u043c\u0443 \u0438\u043c\u0435\u043d\u0438 \u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u0444\u0443\u043d\u043a\u0446\u0438\u044f Python.")
+    bullet(doc, "SurfaceConfig \u2014 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435 \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u043e\u0432 (\u0430\u043c\u043f\u043b\u0438\u0442\u0443\u0434\u0430, \u0447\u0430\u0441\u0442\u043e\u0442\u0430, \u0440\u0430\u0437\u043c\u0435\u0440 \u0441\u0435\u0442\u043a\u0438).")
+    bullet(doc, "generate_surface_grid(config) \u2014 \u0441\u043e\u0437\u0434\u0430\u0451\u0442 \u0432\u0435\u0440\u0448\u0438\u043d\u044b \u0438 \u0433\u0440\u0430\u043d\u0438, \u0433\u043e\u0442\u043e\u0432\u044b\u0435 \u0434\u043b\u044f Blender.")
+
+    example_lines = [
+        "from function_library import get_surface_function, SurfaceConfig",
+        "",
+        "config = SurfaceConfig(function=\"wave\", amplitude=2, frequency=3)",
+        "fn = get_surface_function(config.function)",
+        "z = fn(1.0, 2.0, config)  # \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u0442\u043e\u0447\u043a\u0435 (1, 2)",
+    ]
+    code_block(doc, example_lines, caption="\u041f\u0440\u0438\u043c\u0435\u0440 \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d\u0438\u044f")
+
+    h2(doc, "6.3 \u041c\u043e\u0434\u0443\u043b\u044c pathfinding")
+    bullet(doc, "terrain_graph.py \u2014 \u0433\u0440\u0430\u0444 \u0438\u0437 \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438 (\u0443\u0437\u043b\u044b = \u0442\u043e\u0447\u043a\u0438 \u0441\u0435\u0442\u043a\u0438, \u0440\u0451\u0431\u0440\u0430 = \u0441\u043e\u0441\u0435\u0434\u0438).")
+    bullet(doc, "cost_functions.py \u2014 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0441\u0442\u043e\u0438\u043c\u043e\u0441\u0442\u0438: \u0440\u0430\u0441\u0441\u0442\u043e\u044f\u043d\u0438\u0435, \u0443\u043a\u043b\u043e\u043d, \u0448\u0442\u0440\u0430\u0444\u044b.")
+    bullet(doc, "search.py \u2014 Dijkstra \u0438 A*.")
+    bullet(doc, "labyrinth.py \u2014 \u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u043e\u0432.")
+    body(doc,
+         "\u0412 \u0443\u0447\u0435\u0431\u043d\u044b\u0445 \u0441\u043a\u0440\u0438\u043f\u0442\u0430\u0445 (\u0433\u043b\u0430\u0432\u044b 3\u20135) \u043d\u0438\u0447\u0435\u0433\u043e \u0438\u0437 \u044d\u0442\u043e\u0433\u043e \u043d\u0435 \u0438\u043c\u043f\u043e\u0440\u0442\u0438\u0440\u0443\u0435\u0442\u0441\u044f. "
+         "\u0411\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0430 \u043d\u0443\u0436\u043d\u0430 \u0434\u043b\u044f \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043d\u043d\u044b\u0445 \u044d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u043e\u0432.")
+
+    h2(doc, "6.4 \u041a\u043e\u0433\u0434\u0430 \u043f\u0435\u0440\u0435\u0445\u043e\u0434\u0438\u0442\u044c \u043a \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0435")
+    numbered_list(doc, [
+        "\u041f\u0440\u043e\u0448\u043b\u0438 \u0432\u0441\u0435 \u0433\u043b\u0430\u0432\u044b 3\u20135.",
+        "\u0425\u043e\u0442\u0438\u0442\u0435 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0442\u044c BFS, Dijkstra \u0438 A*.",
+        "\u0425\u043e\u0442\u0438\u0442\u0435 \u0438\u0441\u043a\u0430\u0442\u044c \u043f\u0443\u0442\u044c \u043d\u0430 3D-\u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438.",
+        "\u0425\u043e\u0442\u0438\u0442\u0435 \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0437\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0440\u0435\u043d\u0434\u0435\u0440\u0438\u043d\u0433 \u0447\u0435\u0440\u0435\u0437 CLI.",
+    ])
+    doc.add_page_break()
+
+
+def build_chapter7(doc: Document) -> None:
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 7. \u042d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u044b \u0438 \u0441\u0430\u043c\u043e\u0441\u0442\u043e\u044f\u0442\u0435\u043b\u044c\u043d\u0430\u044f \u0440\u0430\u0431\u043e\u0442\u0430")
+
+    h2(doc, "7.1 \u0424\u043e\u0440\u043c\u0430\u0442 \u043c\u0438\u043d\u0438-\u043f\u0440\u043e\u0435\u043a\u0442\u0430")
+    numbered_list(doc, [
+        "\u0412\u044b\u0431\u0440\u0430\u0442\u044c \u043e\u0434\u043d\u0443 \u0438\u0437 \u0437\u0430\u0434\u0430\u0447.",
+        "\u041c\u043e\u0434\u0438\u0444\u0438\u0446\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043a\u043e\u0434.",
+        "\u041f\u0440\u043e\u0432\u0435\u0441\u0442\u0438 2\u20133 \u044d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u0430.",
+        "\u041f\u043e\u0434\u0433\u043e\u0442\u043e\u0432\u0438\u0442\u044c \u043e\u0442\u0447\u0451\u0442 \u0441\u043e \u0441\u043a\u0440\u0438\u043d\u0448\u043e\u0442\u0430\u043c\u0438 \u0438 \u0432\u044b\u0432\u043e\u0434\u0430\u043c\u0438.",
+    ])
+
+    h2(doc, "7.2 \u0417\u0430\u0434\u0430\u043d\u0438\u044f \u043f\u043e \u0443\u0440\u043e\u0432\u043d\u044f\u043c")
+
+    h3(doc, "\u0423\u0440\u043e\u0432\u0435\u043d\u044c 1 (\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u044b\u0439)")
+    numbered_list(doc, [
+        "\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u0444\u043e\u0440\u043c\u0443\u043b\u0443 \u0432 \u0433\u043b\u0430\u0432\u0435 3.",
+        "\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u043a\u0430\u0440\u0442\u0443 \u0432 \u0433\u043b\u0430\u0432\u0435 4.",
+        "\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c start/goal \u0432 \u0433\u043b\u0430\u0432\u0435 5.",
+    ])
+
+    h3(doc, "\u0423\u0440\u043e\u0432\u0435\u043d\u044c 2 (\u0441\u0440\u0435\u0434\u043d\u0438\u0439)")
+    numbered_list(doc, [
+        "\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440 \u0438 \u0441\u0440\u0430\u0432\u043d\u0438\u0442\u044c \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u044b.",
+        "\u0421\u0434\u0435\u043b\u0430\u0442\u044c \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u0431\u043e\u043b\u0435\u0435 \u0447\u0438\u0442\u0430\u0435\u043c\u044b\u043c.",
+        "\u0421\u0440\u0430\u0432\u043d\u0438\u0442\u044c \u0434\u0432\u0430 \u0441\u0446\u0435\u043d\u0430\u0440\u0438\u044f \u043f\u043e \u0434\u043b\u0438\u043d\u0435 \u043f\u0443\u0442\u0438.",
+    ])
+
+    h3(doc, "\u0423\u0440\u043e\u0432\u0435\u043d\u044c 3 (\u043f\u0440\u043e\u0434\u0432\u0438\u043d\u0443\u0442\u044b\u0439)")
+    numbered_list(doc, [
+        "\u0420\u0435\u0430\u043b\u0438\u0437\u043e\u0432\u0430\u0442\u044c A* \u0438 \u0441\u0440\u0430\u0432\u043d\u0438\u0442\u044c \u0441 BFS.",
+        "\u041f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u043f\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c \u0441\u043b\u043e\u0436\u043d\u043e\u0441\u0442\u0438 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u0430.",
+        "\u0414\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0443 \u0432 \u043a\u043e\u043d\u0441\u043e\u043b\u044c.",
+        "\u0412\u0432\u0435\u0441\u0442\u0438 \u043c\u0430\u0440\u043a\u0435\u0440\u044b *S \u0438 *G \u0432 \u043c\u0430\u0442\u0440\u0438\u0446\u0443.",
+    ])
+
+    h2(doc, "7.3 \u0421\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 \u043e\u0442\u0447\u0451\u0442\u0430")
+    numbered_list(doc, [
+        "\u0426\u0435\u043b\u044c \u0440\u0430\u0431\u043e\u0442\u044b.",
+        "\u0427\u0442\u043e \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u043e \u0432 \u043a\u043e\u0434\u0435.",
+        "\u0421\u043a\u0440\u0438\u043d\u0448\u043e\u0442\u044b \u0434\u043e/\u043f\u043e\u0441\u043b\u0435.",
+        "\u041a\u043e\u0440\u043e\u0442\u043a\u0438\u0435 \u0432\u044b\u0432\u043e\u0434\u044b.",
+    ])
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter7_report.png",
+                           "\u041f\u0440\u0438\u043c\u0435\u0440 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u044b \u0441\u0442\u0443\u0434\u0435\u043d\u0447\u0435\u0441\u043a\u043e\u0433\u043e \u043e\u0442\u0447\u0451\u0442\u0430.")
+    doc.add_page_break()
+
+
+def build_chapter8(doc: Document) -> None:
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 8. \u041a\u043e\u043d\u0442\u0440\u043e\u043b\u044c \u0438 \u043e\u0446\u0435\u043d\u0438\u0432\u0430\u043d\u0438\u0435")
+
+    h2(doc, "8.1 \u0420\u0443\u0431\u0440\u0438\u043a\u0430 \u043e\u0446\u0435\u043d\u043a\u0438")
     table = doc.add_table(rows=1, cols=4)
     table.style = "Table Grid"
-    hdr = table.rows[0].cells
-    hdr[0].text = "Критерий"
-    hdr[1].text = "0 баллов"
-    hdr[2].text = "1 балл"
-    hdr[3].text = "2 балла"
-    for cell in hdr:
-        set_cell_bg(cell, "DCE6F2")
-        for p in cell.paragraphs:
+    th = table.rows[0].cells
+    th[0].text = "\u041a\u0440\u0438\u0442\u0435\u0440\u0438\u0439"
+    th[1].text = "0 \u0431\u0430\u043b\u043b\u043e\u0432"
+    th[2].text = "1 \u0431\u0430\u043b\u043b"
+    th[3].text = "2 \u0431\u0430\u043b\u043b\u0430"
+    for c in th:
+        set_cell_bg(c, BG_TABLE_HEADER)
+        for p in c.paragraphs:
             for r in p.runs:
                 r.bold = True
-    rubric_rows = [
-        ("Понимание математики", "нет связи", "частично", "уверенно"),
-        ("Работа с кодом", "не запускается", "запускается с помощью", "запускается и модифицируется"),
-        ("Результат в Blender", "нет", "базовый", "базовый + анализ"),
-        ("Объяснение BFS", "не объясняет", "частично", "пошагово"),
-        ("Отчёт", "неструктурирован", "базовый", "ясный + выводы"),
+    rubric = [
+        ("\u041f\u043e\u043d\u0438\u043c\u0430\u043d\u0438\u0435 \u043c\u0430\u0442\u0435\u043c\u0430\u0442\u0438\u043a\u0438", "\u043d\u0435\u0442 \u0441\u0432\u044f\u0437\u0438 \u0444\u043e\u0440\u043c\u0443\u043b\u044b \u0438 \u0444\u043e\u0440\u043c\u044b", "\u0447\u0430\u0441\u0442\u0438\u0447\u043d\u043e \u043e\u0431\u044a\u044f\u0441\u043d\u044f\u0435\u0442", "\u0443\u0432\u0435\u0440\u0435\u043d\u043d\u043e \u043e\u0431\u044a\u044f\u0441\u043d\u044f\u0435\u0442"),
+        ("\u0420\u0430\u0431\u043e\u0442\u0430 \u0441 \u043a\u043e\u0434\u043e\u043c", "\u043d\u0435 \u0437\u0430\u043f\u0443\u0441\u043a\u0430\u0435\u0442\u0441\u044f", "\u0441 \u043f\u043e\u043c\u043e\u0449\u044c\u044e", "\u0441\u0430\u043c\u043e\u0441\u0442\u043e\u044f\u0442\u0435\u043b\u044c\u043d\u043e"),
+        ("\u0420\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442 \u0432 Blender", "\u043d\u0435\u0442", "\u0431\u0430\u0437\u043e\u0432\u044b\u0439", "\u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442 + \u0430\u043d\u0430\u043b\u0438\u0437"),
+        ("\u041e\u0431\u044a\u044f\u0441\u043d\u0435\u043d\u0438\u0435 BFS", "\u043d\u0435 \u043c\u043e\u0436\u0435\u0442", "\u0447\u0430\u0441\u0442\u0438\u0447\u043d\u043e", "\u043f\u043e\u0448\u0430\u0433\u043e\u0432\u043e"),
+        ("\u041e\u0442\u0447\u0451\u0442", "\u043d\u0435\u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0438\u0440\u043e\u0432\u0430\u043d", "\u0431\u0430\u0437\u043e\u0432\u044b\u0439", "\u044f\u0441\u043d\u044b\u0439 + \u0432\u044b\u0432\u043e\u0434\u044b"),
     ]
-    for criterion, s0, s1, s2 in rubric_rows:
+    for criterion, s0, s1, s2 in rubric:
         cells = table.add_row().cells
         cells[0].text = criterion
         cells[1].text = s0
         cells[2].text = s1
         cells[3].text = s2
 
-    h2(doc, "6.2 Минимальный проходной результат")
-    numbered(doc, "Запущены все 3 акта.")
-    numbered(doc, "Сделана минимум 1 осмысленная модификация в каждом акте.")
-    numbered(doc, "Студент объясняет логику BFS на своём примере.")
+    h2(doc, "8.2 \u041c\u0438\u043d\u0438\u043c\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u0440\u043e\u0445\u043e\u0434\u043d\u043e\u0439 \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442")
+    numbered_list(doc, [
+        "\u0417\u0430\u043f\u0443\u0449\u0435\u043d\u044b \u0441\u043a\u0440\u0438\u043f\u0442\u044b \u0438\u0437 \u0433\u043b\u0430\u0432 3, 4, 5.",
+        "\u0421\u0434\u0435\u043b\u0430\u043d\u0430 \u043c\u0438\u043d\u0438\u043c\u0443\u043c 1 \u043c\u043e\u0434\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u044f \u0432 \u043a\u0430\u0436\u0434\u043e\u0439 \u0433\u043b\u0430\u0432\u0435.",
+        "\u0421\u0442\u0443\u0434\u0435\u043d\u0442 \u043e\u0431\u044a\u044f\u0441\u043d\u044f\u0435\u0442 \u043b\u043e\u0433\u0438\u043a\u0443 BFS.",
+    ])
 
-    h2(doc, "6.3 Формат защиты")
-    bullet(doc, "5–7 минут демонстрации.")
-    bullet(doc, "2–3 уточняющих вопроса.")
-    bullet(doc, "Короткая рефлексия: что получилось и что было сложно.")
+    h2(doc, "8.3 \u0424\u043e\u0440\u043c\u0430\u0442 \u0437\u0430\u0449\u0438\u0442\u044b")
+    bullet(doc, "5\u20137 \u043c\u0438\u043d\u0443\u0442 \u0434\u0435\u043c\u043e\u043d\u0441\u0442\u0440\u0430\u0446\u0438\u0438.")
+    bullet(doc, "2\u20133 \u0432\u043e\u043f\u0440\u043e\u0441\u0430 \u043e\u0442 \u043f\u0440\u0435\u043f\u043e\u0434\u0430\u0432\u0430\u0442\u0435\u043b\u044f.")
+    bullet(doc, "\u041a\u043e\u0440\u043e\u0442\u043a\u0430\u044f \u0440\u0435\u0444\u043b\u0435\u043a\u0441\u0438\u044f: \u0447\u0442\u043e \u043f\u043e\u043b\u0443\u0447\u0438\u043b\u043e\u0441\u044c \u0438 \u0447\u0442\u043e \u0431\u044b\u043b\u043e \u0441\u043b\u043e\u0436\u043d\u043e.")
     doc.add_page_break()
 
 
-def build_chapter7(doc: Document) -> None:
-    h1(doc, "Глава 7. Куда двигаться дальше")
+def build_chapter9(doc: Document) -> None:
+    h1(doc, "\u0413\u043b\u0430\u0432\u0430 9. \u041a\u0443\u0434\u0430 \u0434\u0432\u0438\u0433\u0430\u0442\u044c\u0441\u044f \u0434\u0430\u043b\u044c\u0448\u0435")
 
-    h2(doc, "7.1 Развитие темы")
-    numbered(doc, "На карте лабиринта явно задавать *S и *G и находить кратчайшую связь между ними.")
-    numbered(doc, "Поиск пути на реальной поверхности z = f(x, y).")
-    numbered(doc, "Сравнение BFS, Dijkstra и A* на общих сценариях.")
-    numbered(doc, "Тепловые карты сложности маршрута.")
+    h2(doc, "9.1 \u0420\u0430\u0437\u0432\u0438\u0442\u0438\u0435 \u0442\u0435\u043c\u044b")
+    numbered_list(doc, [
+        "\u041f\u043e\u0438\u0441\u043a \u043f\u0443\u0442\u0438 \u043d\u0430 3D-\u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438 z = f(x, y).",
+        "\u0421\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u0435 BFS, Dijkstra \u0438 A*.",
+        "\u0422\u0435\u043f\u043b\u043e\u0432\u044b\u0435 \u043a\u0430\u0440\u0442\u044b \u0441\u043b\u043e\u0436\u043d\u043e\u0441\u0442\u0438 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430.",
+        "\u041c\u0430\u0440\u043a\u0435\u0440\u044b *S \u0438 *G \u0432 \u0434\u0430\u043d\u043d\u044b\u0445 \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u0430.",
+    ])
 
-    h2(doc, "7.2 Инженерные расширения")
-    bullet(doc, "Анимация движения по найденному маршруту.")
-    bullet(doc, "Процедурная генерация лабиринтов.")
-    bullet(doc, "Переход от точечной визуализации к линии/кривой.")
+    h2(doc, "9.2 \u0418\u043d\u0436\u0435\u043d\u0435\u0440\u043d\u044b\u0435 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043d\u0438\u044f")
+    bullet(doc, "\u0410\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u0434\u0432\u0438\u0436\u0435\u043d\u0438\u044f \u043f\u043e \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0443.")
+    bullet(doc, "\u041f\u0440\u043e\u0446\u0435\u0434\u0443\u0440\u043d\u0430\u044f \u0433\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442\u043e\u0432.")
+    bullet(doc, "Geometry Nodes \u0434\u043b\u044f \u0438\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0433\u043e \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u044f \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u0438.")
+    bullet(doc, "\u041f\u0435\u0440\u0435\u0445\u043e\u0434 \u043e\u0442 \u0441\u0444\u0435\u0440 \u043a \u043b\u0438\u043d\u0438\u0438 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430 (mesh.from_pydata \u0441 \u0440\u0451\u0431\u0440\u0430\u043c\u0438).")
 
-    h2(doc, "7.3 От простого к сложному")
-    body(
-        doc,
-        "Рекомендуемая лестница сложности: сначала визуализация карты, затем BFS между "
-        "start/goal, далее фиксированные роли *S/*G в данных, и только потом A* и 3D-маршрутизация.",
-    )
+    h2(doc, "9.3 \u041d\u043e\u0432\u044b\u0435 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0435\u0440\u0438\u043c\u0435\u043d\u0442\u043e\u0432")
+    body(doc, "\u041a\u043e\u043b\u044c\u0446\u0435\u0432\u0430\u044f \u0432\u043e\u043b\u043d\u0430: z = sin(x\u00b2 + y\u00b2) \u2014 \u043a\u043e\u043d\u0446\u0435\u043d\u0442\u0440\u0438\u0447\u0435\u0441\u043a\u0438\u0435 \u0433\u0440\u0435\u0431\u043d\u0438.")
+    body(doc, "\u041d\u0430\u043a\u043b\u043e\u043d\u043d\u043e\u0435 \u0441\u0435\u0434\u043b\u043e: z = 0.4\u00b7x\u00b7y + 0.2\u00b7(x\u00b2 \u2212 y\u00b2) \u2014 \u0441\u043c\u0435\u0448\u0430\u043d\u043d\u044b\u0439 \u0440\u0435\u043b\u044c\u0435\u0444.")
 
-    h2(doc, "7.4 Пара примеров новых функций")
-    body(doc, "Кольцевая волна: z = sin(x² + y²) — даёт концентрические гребни.")
-    body(doc, "Наклонное седло: z = 0.4·x·y + 0.2·(x² − y²) — смешанный рельеф.")
-    body(
-        doc,
-        "Задание: выбрать одну функцию, визуализировать, объяснить, какие члены "
-        "формулы отвечают за наклон, а какие — за локальный рельеф.",
-    )
-
-    h2(doc, "7.5 Bidirectional BFS как быстрое расширение")
-    body(
-        doc,
-        "Поиск одновременно от старта и от финиша. Когда две волны встречаются — "
-        "путь найден. Обычно посещается меньше клеток, чем в обычном BFS.",
-    )
-
-    screenshot_placeholder(
-        doc,
-        "assets\\metodichka\\chapter7_future.png",
-        "Итоговый коллаж: поверхность, лабиринт, найденный путь.",
-    )
+    screenshot_placeholder(doc, "assets\\metodichka\\chapter9_future.png",
+                           "\u0418\u0442\u043e\u0433\u043e\u0432\u044b\u0439 \u043a\u043e\u043b\u043b\u0430\u0436: \u043f\u043e\u0432\u0435\u0440\u0445\u043d\u043e\u0441\u0442\u044c, \u043b\u0430\u0431\u0438\u0440\u0438\u043d\u0442, \u043c\u0430\u0440\u0448\u0440\u0443\u0442.")
     doc.add_page_break()
 
 
 def build_appendix_a(doc: Document) -> None:
-    h1(doc, "Приложение А. Типичные ошибки")
+    h1(doc, "\u041f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0410. \u0422\u0438\u043f\u0438\u0447\u043d\u044b\u0435 \u043e\u0448\u0438\u0431\u043a\u0438")
 
     table = doc.add_table(rows=1, cols=3)
     table.style = "Table Grid"
-
-    hdr = table.rows[0].cells
-    hdr[0].text = "Симптом"
-    hdr[1].text = "Причина"
-    hdr[2].text = "Решение"
-    for cell in hdr:
-        set_cell_bg(cell, "DCE6F2")
-        for p in cell.paragraphs:
+    th = table.rows[0].cells
+    th[0].text = "\u0421\u0438\u043c\u043f\u0442\u043e\u043c"
+    th[1].text = "\u041f\u0440\u0438\u0447\u0438\u043d\u0430"
+    th[2].text = "\u0420\u0435\u0448\u0435\u043d\u0438\u0435"
+    for c in th:
+        set_cell_bg(c, BG_TABLE_HEADER)
+        for p in c.paragraphs:
             for r in p.runs:
                 r.bold = True
-
-    rows = [
-        ("После Run Script ничего не видно", "Объект вне кадра", "Выделите объект и нажмите Numpad ."),
-        ("NameError в консоли", "Опечатка в имени переменной", "Проверьте идентичность имён в коде."),
-        ("IndexError в BFS", "Выход за границы матрицы", "Проверьте размеры и внешние стены лабиринта."),
-        ("Blender подвисает", "Слишком большой N или карта", "Уменьшите параметры для первого запуска."),
-        ("Маршрут проходит неверно", "start/goal задан в стене", "Используйте координаты проходов (ячейки со значением 0)."),
+    errors = [
+        ("\u041f\u043e\u0441\u043b\u0435 Run Script \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0432\u0438\u0434\u043d\u043e",
+         "\u041e\u0431\u044a\u0435\u043a\u0442 \u0432\u043d\u0435 \u043a\u0430\u0434\u0440\u0430",
+         "\u0412\u044b\u0434\u0435\u043b\u0438\u0442\u0435 \u043e\u0431\u044a\u0435\u043a\u0442, Numpad ."),
+        ("NameError \u0432 \u043a\u043e\u043d\u0441\u043e\u043b\u0438",
+         "\u041e\u043f\u0435\u0447\u0430\u0442\u043a\u0430 \u0432 \u0438\u043c\u0435\u043d\u0438",
+         "\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0438\u043c\u0435\u043d\u0430 \u0432 \u043a\u043e\u0434\u0435"),
+        ("IndexError \u0432 BFS",
+         "\u0412\u044b\u0445\u043e\u0434 \u0437\u0430 \u0433\u0440\u0430\u043d\u0438\u0446\u044b",
+         "\u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0441\u0442\u0435\u043d\u044b \u0438 \u0440\u0430\u0437\u043c\u0435\u0440\u044b"),
+        ("Blender \u043f\u043e\u0434\u0432\u0438\u0441\u0430\u0435\u0442",
+         "\u0421\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u043e\u0439 N",
+         "\u0423\u043c\u0435\u043d\u044c\u0448\u0438\u0442\u0435 \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b"),
+        ("\u041c\u0430\u0440\u0448\u0440\u0443\u0442 \u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439",
+         "start/goal \u0432 \u0441\u0442\u0435\u043d\u0435",
+         "\u0418\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439\u0442\u0435 \u043f\u0440\u043e\u0445\u043e\u0434\u044b (0)"),
+        ("\u041e\u0431\u044a\u0435\u043a\u0442\u044b \u043d\u0430\u043b\u043e\u0436\u0438\u043b\u0438\u0441\u044c",
+         "\u0421\u0442\u0430\u0440\u044b\u0435 \u043d\u0435 \u0443\u0434\u0430\u043b\u0435\u043d\u044b",
+         "Ctrl+A \u2192 Delete \u0438\u043b\u0438 File \u2192 New"),
     ]
-    for symptom, cause, fix in rows:
+    for symptom, cause, fix in errors:
         cells = table.add_row().cells
         cells[0].text = symptom
         cells[1].text = cause
         cells[2].text = fix
-
     doc.add_page_break()
 
 
 def build_appendix_b(doc: Document) -> None:
-    h1(doc, "Приложение Б. Глоссарий")
-    bullet(doc, "Mesh — полигональная геометрия (вершины + грани).")
-    bullet(doc, "Vertex (вершина) — точка в 3D-координатах.")
-    bullet(doc, "Face (грань) — полигон между вершинами.")
-    bullet(doc, "Discretization — представление непрерывной функции на конечной сетке.")
-    bullet(doc, "BFS — поиск в ширину, обход графа слоями.")
-    bullet(doc, "Эвристика — приблизительная оценка расстояния до цели.")
-    bullet(doc, "Scripting workspace — вкладка Blender для запуска Python-кода.")
-    bullet(doc, "Viewport — рабочее окно 3D-сцены.")
-    bullet(doc, "Amplitude — параметр, задающий высоту/амплитуду рельефа.")
-    bullet(doc, "Frequency — параметр частоты колебаний поверхности.")
-    bullet(doc, "Gradient — направление максимального роста функции.")
+    h1(doc, "\u041f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0411. \u0413\u043b\u043e\u0441\u0441\u0430\u0440\u0438\u0439")
 
+    table = doc.add_table(rows=1, cols=2)
+    table.style = "Table Grid"
+    th = table.rows[0].cells
+    th[0].text = "\u0422\u0435\u0440\u043c\u0438\u043d"
+    th[1].text = "\u041e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u0438\u0435"
+    for c in th:
+        set_cell_bg(c, BG_TABLE_HEADER)
+        for p in c.paragraphs:
+            for r in p.runs:
+                r.bold = True
+    terms = [
+        ("Mesh", "\u043f\u043e\u043b\u0438\u0433\u043e\u043d\u0430\u043b\u044c\u043d\u0430\u044f \u0433\u0435\u043e\u043c\u0435\u0442\u0440\u0438\u044f (\u0432\u0435\u0440\u0448\u0438\u043d\u044b + \u0440\u0451\u0431\u0440\u0430 + \u0433\u0440\u0430\u043d\u0438)"),
+        ("Vertex", "\u0432\u0435\u0440\u0448\u0438\u043d\u0430 \u2014 \u0442\u043e\u0447\u043a\u0430 \u0432 3D (x, y, z)"),
+        ("Edge", "\u0440\u0435\u0431\u0440\u043e \u2014 \u043b\u0438\u043d\u0438\u044f \u043c\u0435\u0436\u0434\u0443 \u0434\u0432\u0443\u043c\u044f \u0432\u0435\u0440\u0448\u0438\u043d\u0430\u043c\u0438"),
+        ("Face", "\u0433\u0440\u0430\u043d\u044c \u2014 \u043f\u043e\u043b\u0438\u0433\u043e\u043d \u043c\u0435\u0436\u0434\u0443 \u0432\u0435\u0440\u0448\u0438\u043d\u0430\u043c\u0438"),
+        ("Discretization", "\u043f\u0440\u0435\u0434\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0435\u043f\u0440\u0435\u0440\u044b\u0432\u043d\u043e\u0439 \u0444\u0443\u043d\u043a\u0446\u0438\u0438 \u043d\u0430 \u043a\u043e\u043d\u0435\u0447\u043d\u043e\u0439 \u0441\u0435\u0442\u043a\u0435"),
+        ("BFS", "\u043f\u043e\u0438\u0441\u043a \u0432 \u0448\u0438\u0440\u0438\u043d\u0443 \u2014 \u043e\u0431\u0445\u043e\u0434 \u0433\u0440\u0430\u0444\u0430 \u0441\u043b\u043e\u044f\u043c\u0438"),
+        ("A*", "\u0430\u043b\u0433\u043e\u0440\u0438\u0442\u043c \u043f\u043e\u0438\u0441\u043a\u0430 \u043f\u0443\u0442\u0438 \u0441 \u044d\u0432\u0440\u0438\u0441\u0442\u0438\u043a\u043e\u0439"),
+        ("\u042d\u0432\u0440\u0438\u0441\u0442\u0438\u043a\u0430", "\u043f\u0440\u0438\u0431\u043b\u0438\u0436\u0451\u043d\u043d\u0430\u044f \u043e\u0446\u0435\u043d\u043a\u0430 \u0440\u0430\u0441\u0441\u0442\u043e\u044f\u043d\u0438\u044f \u0434\u043e \u0446\u0435\u043b\u0438"),
+        ("Scripting workspace", "\u0432\u043a\u043b\u0430\u0434\u043a\u0430 Blender \u0434\u043b\u044f Python-\u043a\u043e\u0434\u0430"),
+        ("Viewport", "\u0440\u0430\u0431\u043e\u0447\u0435\u0435 \u043e\u043a\u043d\u043e 3D-\u0441\u0446\u0435\u043d\u044b"),
+        ("from_pydata", "\u043c\u0435\u0442\u043e\u0434 Blender API \u0434\u043b\u044f \u0441\u0431\u043e\u0440\u043a\u0438 mesh"),
+        ("deque", "\u0434\u0432\u0443\u0441\u0442\u043e\u0440\u043e\u043d\u043d\u044f\u044f \u043e\u0447\u0435\u0440\u0435\u0434\u044c \u0438\u0437 Python collections"),
+        ("Gradient", "\u043d\u0430\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u043c\u0430\u043a\u0441\u0438\u043c\u0430\u043b\u044c\u043d\u043e\u0433\u043e \u0440\u043e\u0441\u0442\u0430 \u0444\u0443\u043d\u043a\u0446\u0438\u0438"),
+    ]
+    for term, defn in terms:
+        cells = table.add_row().cells
+        cells[0].text = term
+        for p in cells[0].paragraphs:
+            for r in p.runs:
+                r.bold = True
+        cells[1].text = defn
+
+
+# ── main ─────────────────────────────────────────────────────────────
 
 def build_docx() -> None:
-    print("[START] Создание расширенной Методичка.docx...")
+    print("[START] \u0421\u043e\u0437\u0434\u0430\u043d\u0438\u0435 \u041c\u0435\u0442\u043e\u0434\u0438\u0447\u043a\u0430.docx...")
 
     doc = Document()
     setup_page(doc)
@@ -933,25 +1032,23 @@ def build_docx() -> None:
 
     build_title_page(doc)
     build_toc(doc)
-    build_introduction(doc)
     build_chapter0(doc)
     build_chapter1(doc)
     build_chapter2(doc)
-    build_chapter3_intro(doc)
-    build_act1(doc)
-    build_act2(doc)
-    build_act3(doc)
+    build_chapter3(doc)
     build_chapter4(doc)
     build_chapter5(doc)
     build_chapter6(doc)
     build_chapter7(doc)
+    build_chapter8(doc)
+    build_chapter9(doc)
     build_appendix_a(doc)
     build_appendix_b(doc)
 
     os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
     doc.save(OUTPUT_PATH)
     size_kb = os.path.getsize(OUTPUT_PATH) // 1024
-    print(f"[DONE] Сохранено: {OUTPUT_PATH} ({size_kb} KB)")
+    print(f"[DONE] \u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u043e: {OUTPUT_PATH} ({size_kb} KB)")
 
 
 if __name__ == "__main__":
