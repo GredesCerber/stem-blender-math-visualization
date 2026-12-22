@@ -1,55 +1,39 @@
-# STEM Blender Math Visualization
+<p align="right"><b>English</b> | <a href="README.ru.md">Русский</a></p>
 
-Учебный проект по визуализации функций `z = f(x, y)` в Blender и базовому поиску пути.
+# Math you can see
 
-## Главные документы
+**Type a formula and it becomes a 3D landscape. Draw a maze in zeros and ones and the program finds the way out.**
 
-- `docs\README.md` — единая карта всей документации (центральный вход).
-- `GETTING_STARTED.md` — быстрый запуск за несколько минут.
-- `docs\metodichka\Методичка.docx` — итоговое методическое пособие.
-- `docs\metodichka\методичка.md` — markdown-исходник методички.
-- `docs\metodichka\VISION_V2.md` — зафиксированная структура и требования.
+![Rendered surfaces change shape as the wave, ripple and bell formulas get new parameters; then a route crosses a hilly surface and a red line solves a maze](docs/images/demo.gif)
 
-Исторические версии и архивные материалы:
+A teaching project for school and first-year students: three short lessons in Blender where a few lines of Python turn abstract maths into something you can walk around. All the pictures are rendered by the project's own scripts.
 
-- `docs\metodichka\old\`
-- `old\`
+## Three lessons
 
-## Быстрый запуск
+1. **A surface from a formula.** `z = f(x, y)` becomes hills and valleys, coloured by height. [act1_surface.py](examples/standalone/act1_surface.py)
+2. **A maze from a table.** A grid of 0 and 1 becomes walls and corridors. [act2_labyrinth.py](examples/standalone/act2_labyrinth.py)
+3. **The way out.** Breadth-first search finds the route and draws it. [act3_pathfinding.py](examples/standalone/act3_pathfinding.py)
 
-```powershell
-# Открыть готовую интерактивную сцену
-blender FunctionVisualizer_Wave.blend
+## Try it
 
-# Запустить автономные акты
-blender --background --python examples\standalone\act1_surface.py
-blender --background --python examples\standalone\act2_labyrinth.py
-blender --background --python examples\standalone\act3_pathfinding.py
+You need [Blender](https://www.blender.org/download/) 4.x or 5.x. Nothing else to install.
+
+- **Just look:** open `FunctionVisualizer_Wave.blend` (or Ripple, Gaussian, Saddle).
+- **Run a lesson:** in Blender open the *Scripting* tab, open one of the three files above and press *Run Script*. Change a number and run it again.
+
+The maths is separate from Blender, so the tests need only Python 3.10+:
+
 ```
-
-## Сборка методички DOCX
-
-```powershell
-python scripts\build_metodichka_docx.py
-```
-
-Результат: `docs\metodichka\Методичка.docx`
-
-## Тесты
-
-```powershell
 python -m unittest discover -s tests
 ```
 
-## Ключевые сценарии проекта
+## What is interesting inside
 
-1. Визуализация поверхности по формуле (`examples\standalone\act1_surface.py`)
-2. Визуализация лабиринта из матрицы (`examples\standalone\act2_labyrinth.py`)
-3. Поиск пути BFS с визуализацией (`examples\standalone\act3_pathfinding.py`)
+- **Maths apart from graphics.** Formulas and path search know nothing about Blender, so 22 tests check them without it.
+- **Paths over hills.** Besides the maze, Dijkstra and A* look for a route across a surface, where length, slope and forbidden zones all cost something: [scripts/pathfinding](scripts/pathfinding).
+- **Pictures in one batch.** [batch_render.py](scripts/batch_render.py) renders the whole set with different parameters, so shapes can be compared side by side.
 
-## Возможные расширения (кратко)
+## Limits
 
-- Цвет по высоте для поверхности (быстрый colormap в акте 1).
-- Bidirectional BFS для лабиринта как лёгкий прикладной апгрейд поиска.
-- Сравнение алгоритмов по длине пути и числу посещённых узлов.
-
+- The lessons and code comments are in Russian.
+- `docs/metodichka/old` and `old` hold earlier drafts of the teaching guide.
