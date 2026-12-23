@@ -9,7 +9,7 @@
 
 Ты — следующий AI-агент, продолжающий работу над репозиторием:
 
-`C:\Users\GredesCerber\Desktop\Учеба\3 курс\2 семестр\stem-blender-math-visualization`
+`stem-blender-math-visualization`
 
 Работай как senior engineer + technical writer + учебный методист.  
 Твоя цель: сохранить проект classroom-ready и довести его до максимально удобного состояния для преподавателя/студента **без потери простоты**.
